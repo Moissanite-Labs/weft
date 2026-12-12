@@ -53,6 +53,16 @@ class TestAnchoredAssayGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             anchored_assay_gate(F(0), self.P1, F(1), self.P2, y)
 
+    def test_rejects_impossible_recovered_parameters(self) -> None:
+        # Every input is a fraction in range, but the recovered selection
+        # factor is r = -3/10. Selection cannot amplify by a negative factor.
+        with self.assertRaises(ValueError):
+            anchored_assay_gate(F(0), F(1, 4), F(9, 10), F(3, 4), F(1, 10))
+        # The observed fraction sits below the anchor bleed, so the deflated
+        # fraction is -1 and the recovered conversion rate is c = -1.
+        with self.assertRaises(ValueError):
+            anchored_assay_gate(F(1, 2), F(1, 4), F(0), F(3, 4), F(0))
+
 
 if __name__ == "__main__":
     unittest.main()
