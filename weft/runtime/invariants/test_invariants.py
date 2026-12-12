@@ -154,6 +154,18 @@ class TestWeftInvariants(unittest.TestCase):
                 self.assertEqual(split["weaver_wei"], vec["expected_weaver_wei"])
                 self.assertEqual(split["upstream_wei"] + split["weaver_wei"], vec["gross_wei"])
 
+    def test_royalty_rejects_non_integer_inputs(self) -> None:
+        # int(...) truncation used to accept these silently: 1000.9 wei
+        # split as 1000, True split as 1 wei or 1 bps, "1000" as 1000.
+        for bad_gross in (1000.9, 1000.0, True, "1000"):
+            with self.subTest(gross_wei=bad_gross):
+                with self.assertRaises(ValueError):
+                    compute_royalty_split(bad_gross, 1500)
+        for bad_bps in (1500.9, 1500.0, True, "1500"):
+            with self.subTest(upstream_bps=bad_bps):
+                with self.assertRaises(ValueError):
+                    compute_royalty_split(1000, bad_bps)
+
     def test_non_finite_parameters_preserve_budget(self) -> None:
         base = [1.0, 0.0, 0.0, 1.0]
         cand = [1.05, 0.0, 0.0, 1.0]

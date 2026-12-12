@@ -310,8 +310,13 @@ def compute_royalty_split(
     upstream_bps: int = ROYALTY_UPSTREAM_BPS,
 ) -> Dict[str, int]:
     """Compute the 15% upstream / 85% weaver metabolic valve split in integer wei."""
-    gross = int(gross_wei)
-    bps = int(upstream_bps)
+    if type(gross_wei) is not int or type(upstream_bps) is not int:
+        # int(...) would silently truncate a float, coerce a string, and
+        # read True as 1. Wei amounts are integers; anything else is a
+        # caller error, matching the gateway amount check.
+        raise ValueError("gross_wei and upstream_bps must be integers")
+    gross = gross_wei
+    bps = upstream_bps
     if gross < 0 or not (0 <= bps <= 10000):
         raise ValueError("gross_wei must be >= 0 and upstream_bps in [0, 10000]")
     upstream = (gross * bps) // 10000
