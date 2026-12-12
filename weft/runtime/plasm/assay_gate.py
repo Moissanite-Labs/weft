@@ -61,9 +61,10 @@ def anchored_assay_gate(
 
     Raises ``TypeError`` for non-Fraction inputs and ``ValueError`` when the
     inputs are outside the model: ``alpha`` outside ``[0, 1)``, mixtures not
-    distinct or not in ``(0, 1)``, a deflated fraction at or above 1, or a
+    distinct or not in ``(0, 1)``, a deflated fraction outside ``[0, 1)``, a
     survival-ratio intercept that is not positive (which would mean ``c >= 1``
-    or data the model cannot produce).
+    or data the model cannot produce), or a recovered ``c`` outside ``[0, 1)``
+    or ``r`` below 0.
     """
     for name, v in (("alpha", alpha), ("p1", p1), ("y1", y1), ("p2", p2), ("y2", y2)):
         _require_fraction(name, v)
@@ -74,6 +75,8 @@ def anchored_assay_gate(
 
     q1 = (y1 - alpha) / (1 - alpha)
     q2 = (y2 - alpha) / (1 - alpha)
+    if q1 < 0 or q2 < 0:
+        raise ValueError("deflated positive fraction is below 0")
     if q1 >= 1 or q2 >= 1:
         raise ValueError("deflated positive fraction is at or above 1")
 
@@ -83,12 +86,16 @@ def anchored_assay_gate(
     intercept = phi1 - slope * p1
     if intercept <= 0:
         raise ValueError("survival-ratio intercept is not positive; data outside the model")
+    c = 1 - _ONE / intercept
+    r = 1 + slope / intercept
+    if not (_ZERO <= c < _ONE) or r < 0:
+        raise ValueError("recovered c or r is outside the model")
     return {
         "alpha": alpha,
         "q1": q1,
         "q2": q2,
         "phi_intercept": intercept,
         "phi_slope": slope,
-        "c": 1 - _ONE / intercept,
-        "r": 1 + slope / intercept,
+        "c": c,
+        "r": r,
     }
