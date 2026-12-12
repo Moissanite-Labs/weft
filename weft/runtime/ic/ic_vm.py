@@ -60,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import numbers
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
@@ -298,8 +299,18 @@ class FlatCombinatorVM:
             or ({ta, tb} == {self.DUP, self.SUP} and la == lb)
         )
         if ta == self.VLV or tb == self.VLV:
-            tension = float(tension)
-            metabolic_budget = float(metabolic_budget)
+            if (
+                isinstance(tension, bool)
+                or not isinstance(tension, numbers.Real)
+                or isinstance(metabolic_budget, bool)
+                or not isinstance(metabolic_budget, numbers.Real)
+            ):
+                raise ValueError("VLV tension and metabolic_budget must be real numbers")
+            try:
+                tension = float(tension)
+                metabolic_budget = float(metabolic_budget)
+            except OverflowError:
+                raise ValueError("VLV tension and metabolic_budget must be finite") from None
             if not (math.isfinite(tension) and math.isfinite(metabolic_budget)):
                 raise ValueError("VLV tension and metabolic_budget must be finite")
             t_check = verify_tension_bound(tension, max_tension=TENSION_MAX)

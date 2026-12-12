@@ -190,6 +190,29 @@ class TestReductionFailureContract(unittest.TestCase):
                         vm.interact(a, b, **{field: value})
                     self.assert_state_equal(vm, before)
 
+    def test_non_real_valve_inputs_are_rejected_without_a_transition(self):
+        for field in ("tension", "metabolic_budget"):
+            for value in (True, False, "22", None, 22 + 0j, 10**400):
+                with self.subTest(field=field, value=repr(value)):
+                    vm = FlatCombinatorVM(capacity=4)
+                    a, b = vm.alloc_node(vm.VLV), vm.alloc_node(vm.CON)
+                    vm.connect_ports(a, 0, b, 0)
+                    before = self.state(vm)
+                    with self.assertRaises(ValueError):
+                        vm.interact(a, b, **{field: value})
+                    self.assert_state_equal(vm, before)
+
+    def test_integer_and_numpy_valve_inputs_keep_working(self):
+        vm = FlatCombinatorVM(capacity=4)
+        a, b = vm.alloc_node(vm.VLV), vm.alloc_node(vm.CON)
+        vm.connect_ports(a, 0, b, 0)
+        self.assertEqual(
+            vm.interact(a, b, tension=np.float64(22), metabolic_budget=np.int64(50)),
+            "VLV_PASS",
+        )
+        self.assertEqual(vm.trace_log[-1]["tension"], 22.0)
+        self.assertEqual(vm.trace_log[-1]["metabolic_budget"], 50.0)
+
     def test_finite_valve_budget_and_tension_boundary_preserve_current_policy(self):
         for tension, budget, expected in (
             (85.0, 0.001, "VLV_PASS"),
