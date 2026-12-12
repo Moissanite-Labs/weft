@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+from numbers import Integral
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 
@@ -66,7 +67,7 @@ def _masked_frobenius_distance_f64(
     for i, (b, c) in enumerate(zip(baseline_w, candidate_w)):
         if not (math.isfinite(b) and math.isfinite(c)):
             return False, float("inf")
-        if locked_mask is not None and int(locked_mask[i]) != 0:
+        if locked_mask is not None and locked_mask[i] != 0:
             if not (b == 0.0 and c == 0.0):
                 try:
                     bits_match = _f32_bits(b) == _f32_bits(c)
@@ -175,6 +176,14 @@ def verify_weight_update_safety_ex(
         return False, float("inf"), b_val, "shape_mismatch"
     if locked_mask is not None and len(locked_mask) != len(base_flat):
         return False, float("inf"), b_val, "shape_mismatch"
+    if locked_mask is not None and any(
+        not isinstance(entry, Integral) for entry in locked_mask
+    ):
+        # The mask is integer typed (uint8_t in the C header). A fractional
+        # entry such as 0.9 must not truncate to 0 and unlock a frozen
+        # weight, and a NaN entry must reject here instead of raising in
+        # the distance walk. Bool entries count as integers.
+        return False, float("inf"), b_val, "invalid_locked_mask"
 
     dist_ok, dist = _masked_frobenius_distance_f64(base_flat, cand_flat, locked_mask)
 
