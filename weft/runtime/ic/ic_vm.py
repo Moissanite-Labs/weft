@@ -60,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import numbers
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
@@ -88,6 +89,8 @@ class FlatCombinatorVM:
     ARITY = NODE_ARITY
 
     def __init__(self, capacity: int = 4096):
+        if isinstance(capacity, bool) or not isinstance(capacity, numbers.Integral) or capacity < 0:
+            raise ValueError("capacity must be a nonnegative integer")
         self.capacity = int(capacity)
         self.tags = np.full(self.capacity, self.FREE, dtype=np.uint8)
         self.aux_tags = np.zeros(self.capacity, dtype=np.int16)

@@ -192,7 +192,7 @@ def deserialize_graph_bcp(
         raise ValueError(f"Unsupported BCP version: {version}")
     if flags != 0:
         raise ValueError("BCP flags must be zero")
-    if not isinstance(max_capacity, int) or max_capacity < 0:
+    if type(max_capacity) is not int or max_capacity < 0:
         raise ValueError("BCP max_capacity must be a nonnegative integer")
     if capacity > max_capacity:
         raise ValueError(f"BCP capacity {capacity} exceeds decode limit {max_capacity}")
