@@ -1,0 +1,150 @@
+{
+  "ast_hygiene": {
+    "ast_clean": true,
+    "ast_nodes_scanned": 8335,
+    "filename": "mesanet_spd_cg_guard.py"
+  },
+  "certificate_sha256": "92b9cdc9cb2d3b766bda7632abfac405d8adb5a28a4c3ca5734a03a0cd3b5c6a",
+  "execution_mode": "cpu_only_pure_q_stdlib",
+  "negative_controls": {
+    "all_rejected": true,
+    "controls": [
+      {
+        "control": "singular_zero_lambda_gram",
+        "error_code": "ERR_NOT_SPD",
+        "rejected": true
+      },
+      {
+        "control": "non_symmetric_matrix",
+        "error_code": "ERR_NOT_SPD",
+        "rejected": true
+      },
+      {
+        "control": "indefinite_matrix_cg",
+        "error_code": "ERR_NOT_SPD",
+        "rejected": true
+      },
+      {
+        "control": "cg_non_orthogonal_residuals",
+        "error_code": "ERR_CG_NON_ORTHOGONAL",
+        "rejected": true
+      },
+      {
+        "control": "cg_non_conjugate_directions",
+        "error_code": "ERR_CG_NON_CONJUGATE",
+        "rejected": true
+      },
+      {
+        "control": "cg_energy_increase",
+        "error_code": "ERR_CG_ENERGY_INCREASE",
+        "rejected": true
+      },
+      {
+        "control": "fixed30_false_convergence_at_tol",
+        "error_code": "ERR_FIXED_TRUNC_BELOW_TOL",
+        "rejected": true
+      },
+      {
+        "control": "bimodal_step_cut_below_2x",
+        "error_code": "ERR_STEP_CUT_TOO_SMALL",
+        "rejected": true
+      },
+      {
+        "control": "bf16_indefinite_admitted_as_spd",
+        "error_code": "ERR_NOT_SPD",
+        "rejected": true
+      },
+      {
+        "control": "bf16_swamping_drift_missed",
+        "error_code": "ERR_BF16_SWAMP_MISMATCH",
+        "rejected": true
+      },
+      {
+        "control": "uncapped_gamma_exceeds_kappa_cap",
+        "error_code": "ERR_KAPPA_CAP_EXCEEDED",
+        "rejected": true
+      },
+      {
+        "control": "spectral_diagonal_floor_violation",
+        "error_code": "ERR_SPECTRAL_FLOOR",
+        "rejected": true
+      },
+      {
+        "control": "bf16_precision_cliff_understated",
+        "error_code": "ERR_BF16_PRECISION_CLIFF",
+        "rejected": true
+      },
+      {
+        "control": "strict_json_float_and_dup_rejected",
+        "error_code": "ERR_FLOAT_JSON",
+        "rejected": true
+      }
+    ],
+    "controls_passed": 14
+  },
+  "schema": "weft.study.mesanet_spd_cg_readout_guard.v1",
+  "status": "PASS",
+  "witnesses": {
+    "bf16_spd_and_stagnation": {
+      "a2_bf16_reported_r_sq_q": "2153/262144",
+      "a2_bf16_true_r_sq_q": "93433/4096",
+      "a2_exact_r0_sq_q": "2/1",
+      "a2_exact_step1_spike_r_sq_q": "6272/81",
+      "a2_exact_step2_r_sq_q": "0/1",
+      "bf16_asym_64_plus_half_q": "64/1",
+      "h_bf16_det_q": "-1/4096",
+      "h_exact_det_q": "1795/65536",
+      "stagnation_detected_on_bf16": true,
+      "stagnation_false_positive_on_exact": false
+    },
+    "cg_verified_dims": {
+      "12": {
+        "r_final_sq_q": "0/1",
+        "steps": 6
+      },
+      "16": {
+        "r_final_sq_q": "0/1",
+        "steps": 6
+      },
+      "2": {
+        "r_final_sq_q": "0/1",
+        "steps": 2
+      },
+      "3": {
+        "r_final_sq_q": "0/1",
+        "steps": 3
+      },
+      "4": {
+        "r_final_sq_q": "0/1",
+        "steps": 4
+      },
+      "6": {
+        "r_final_sq_q": "0/1",
+        "steps": 6
+      },
+      "8": {
+        "r_final_sq_q": "0/1",
+        "steps": 6
+      }
+    },
+    "fixed_truncation_and_bimodal": {
+      "bimodal_adaptive_mean_steps_q": "59/8",
+      "bimodal_step_cut_factor_q": "240/59",
+      "fast_head_steps": 4,
+      "n32_fixed30_rel_sq_q": "5101231508335516506984415429003/312884164917861472849175151022848",
+      "n4_k2_rel_sq_q": "272301183/226686622",
+      "slow_head_steps": 31
+    },
+    "spectral_condition_cap": {
+      "b_gamma_q": "399/400",
+      "bf16_kappa_ulp_product_q": "1601/128",
+      "capped_t2000_kappa_floor": 1590,
+      "capped_t2000_strict_lt_cap": true,
+      "fp32_kappa_ulp_product_q": "1601/8388608",
+      "lambda_min_q": "1/4",
+      "screaming_kappa_bound_q": "1601/1",
+      "t_steps": 2000,
+      "uncapped_t2000_kappa_q": "8001/1"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "weft": {
     "repo": "https://github.com/Moissanite-Labs/weft",
-    "sha": "3abc424b132628050632740cb7689ae94644cbcd",
+    "site_tree": "a61d9a0cac1b6e9200b1d0f78829347f5ceb555a",
     "site_path": "site"
   },
   "lab_site": {
