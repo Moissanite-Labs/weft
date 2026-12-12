@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests that the weft site_tree pin matches HEAD:site and survives a squash."""
+"""Tests that the weft site_tree pin matches HEAD:site, survives a squash,
+and that a dirty working-tree site/ cannot pass the pin check."""
 
 from __future__ import annotations
 
@@ -133,6 +134,54 @@ class BundleAssertWeftPinTest(unittest.TestCase):
         self.assertNotEqual(ancestry.returncode, 0)
         self.assertEqual(_site_tree(self.root), feature_tree)
         bundle.assert_weft_pin(self._pin(feature_tree))
+
+
+    def _assert_dirty_site_exits(self, entry: str) -> None:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as cm:
+            bundle.assert_weft_pin(self._pin(self.site_tree))
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("site/ has local changes", stderr.getvalue())
+        self.assertIn(entry, stderr.getvalue())
+
+    def test_modified_site_file_exits(self) -> None:
+        (self.root / "site" / "index.html").write_text(
+            "<h1>dirty</h1>\n", encoding="utf-8"
+        )
+        self._assert_dirty_site_exits("site/index.html")
+
+    def test_staged_site_file_exits(self) -> None:
+        (self.root / "site" / "index.html").write_text(
+            "<h1>staged</h1>\n", encoding="utf-8"
+        )
+        _git(self.root, "add", "site/index.html")
+        self._assert_dirty_site_exits("site/index.html")
+
+    def test_untracked_site_file_exits(self) -> None:
+        (self.root / "site" / "new.html").write_text(
+            "<h1>new</h1>\n", encoding="utf-8"
+        )
+        self._assert_dirty_site_exits("site/new.html")
+
+    def test_deleted_site_file_exits(self) -> None:
+        (self.root / "site" / "index.html").unlink()
+        self._assert_dirty_site_exits("site/index.html")
+
+    def test_ignored_site_file_exits(self) -> None:
+        (self.root / ".gitignore").write_text("site/ignored.txt\n", encoding="utf-8")
+        (self.root / "site" / "ignored.txt").write_text("dirty\n", encoding="utf-8")
+        self._assert_dirty_site_exits("site/ignored.txt")
+
+    def test_assume_unchanged_site_file_exits(self) -> None:
+        _git(self.root, "update-index", "--assume-unchanged", "site/index.html")
+        (self.root / "site" / "index.html").write_text(
+            "<h1>hidden</h1>\n", encoding="utf-8"
+        )
+        self._assert_dirty_site_exits("site/index.html")
+
+    def test_dirty_file_outside_site_passes(self) -> None:
+        (self.root / "notes.txt").write_text("dirty\n", encoding="utf-8")
+        bundle.assert_weft_pin(self._pin(self.site_tree))
 
 
 if __name__ == "__main__":
