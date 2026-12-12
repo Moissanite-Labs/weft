@@ -200,11 +200,21 @@ class TestV11FixedRadixQuantizer(unittest.TestCase):
             delta_opposing_probes=[1.0],
             probe_scales=[1.0],
         )
-        expected = Fraction.from_float(0.1234565).limit_denominator(10**9)
+        expected = Fraction.from_float(0.1234565)
         self.assertEqual(rec.delta_dominant_q, f"{expected.numerator}/{expected.denominator}")
         self.assertNotEqual(rec.delta_dominant_q, "123456/1000000")
         self.assertNotEqual(rec.delta_dominant_q, "123457/1000000")
         self.assertTrue(verify_multi_probe_divergence_receipt(rec)["ok"])
+        # No denominator limit: 0.1 is not 1/10, and 1e-12 is not 0.
+        for val in (0.1, 1e-12):
+            rec = evaluate_multi_probe_divergence_gate(
+                delta_dominant=val,
+                delta_opposing_probes=[1.0],
+                probe_scales=[1.0],
+            )
+            exact = Fraction.from_float(val)
+            self.assertEqual(rec.delta_dominant_q, f"{exact.numerator}/{exact.denominator}")
+            self.assertTrue(verify_multi_probe_divergence_receipt(rec)["ok"])
 
 
 class TestV11FiatShamirHaarProbeRefresh(unittest.TestCase):
