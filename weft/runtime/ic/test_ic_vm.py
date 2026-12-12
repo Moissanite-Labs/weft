@@ -303,6 +303,30 @@ class TestVerifyExecution(unittest.TestCase):
         self.assertEqual(res["status"], "FAIL")
         self.assertEqual(res["first_failing_step"], 1)
 
+    def test_non_integer_step_fields_fail_at_that_step(self) -> None:
+        """#259: bool, float, and string step fields must not coerce to ints."""
+        initial, record, final, _e = self.run_net()
+        first = record["steps"][0]
+        forged = [
+            {"step": True, "a": bool(first["a"]), "b": bool(first["b"])},
+            {"step": 1.0, "a": first["a"] + 0.9, "b": first["b"] + 0.9},
+            {"a": float(first["a"]), "b": float(first["b"])},
+            {"a": str(first["a"]), "b": str(first["b"])},
+            {"a": None},
+        ]
+        for fields in forged:
+            with self.subTest(fields=fields):
+                steps = [dict(s) for s in record["steps"]]
+                steps[0].update(fields)
+                res = verify_execution(initial, steps, final)
+                self.assertEqual(res["status"], "FAIL")
+                self.assertEqual(res["first_failing_step"], 1)
+                self.assertIsNone(res["commitment"])
+                bad_record = {**record, "steps": steps}
+                self.assertEqual(verify_execution_record(initial, bad_record)["status"], "FAIL")
+                with self.assertRaises(ValueError):
+                    replay_execution(initial, steps)
+
     def test_undecodable_initial_graph_fails(self) -> None:
         _initial, record, final, _e = self.run_net()
         res = verify_execution(b"not a bcp packet", record["steps"], final)
