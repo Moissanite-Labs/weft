@@ -167,6 +167,37 @@ class TestRecords(unittest.TestCase):
         other = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)[0]
         self.assertEqual(verify_execution_record(serialize_graph_bcp(other), record)["status"], "FAIL")
 
+    def test_replay_verifier_catches_forged_record_fields(self) -> None:
+        """#257: fields beyond the two hashes are checked against the replay."""
+        vm, a, b = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)
+        initial = vm.snapshot_initial_graph()
+        vm.interact(a, b)
+        record = vm.compute_execution_commitment()
+        self.assertEqual(verify_execution_record(initial, record)["status"], "PASS")
+        # Extra keys stay allowed; the self-test record carries a replay key.
+        self.assertEqual(
+            verify_execution_record(initial, {**record, "replay": "PASS"})["status"], "PASS")
+
+        forged = {
+            "status": "FAIL",
+            "bcp_version": 99,
+            "capacity": 1,
+            "reductions_executed": 999999,
+            "active_nodes_remaining": 42,
+            "bcp_byte_length": 1,
+        }
+        for key, value in forged.items():
+            with self.subTest(key=key):
+                res = verify_execution_record(initial, {**record, key: value})
+                self.assertEqual(res["status"], "FAIL")
+                self.assertIn(f"{key} differs on replay", res["reasons"])
+
+        # Exact types: a bool or a float does not pass as the integer field.
+        for key, value in (("reductions_executed", True), ("capacity", 64.0)):
+            with self.subTest(key=key, value=value):
+                res = verify_execution_record(initial, {**record, key: value})
+                self.assertEqual(res["status"], "FAIL")
+
     def test_bcp_roundtrip_preserves_continuation(self) -> None:
         """A snapshot taken mid-run fixes every later step (lowest-free-slot allocation).
 

@@ -527,8 +527,9 @@ def verify_execution_record(initial_bcp: bytes, record: Dict[str, Any]) -> Dict[
     """Check a record by replaying it from `initial_bcp`.
 
     PASS means: the bytes match the record's initial hash, every step is a legal
-    reduction giving the recorded op, and the replayed final graph and
-    commitment equal the record's. It says nothing about why the steps were
+    reduction giving the recorded op, and every field of the recomputed record
+    equals the supplied record's field, with exact types. Extra keys in the
+    supplied record are not checked. It says nothing about why the steps were
     chosen, or about any VLV inputs beyond those recorded.
     """
     reasons = []
@@ -541,8 +542,14 @@ def verify_execution_record(initial_bcp: bytes, record: Dict[str, Any]) -> Dict[
     else:
         again = _commitment_record(vm.capacity, initial_bcp, vm.trace_log, serialize_graph_bcp(vm),
                                    vm.reductions, len(vm.live_nodes()))
-        for key in ("final_graph_sha256", "trace_commitment_sha256"):
-            if again[key] != record.get(key):
+        # Compare every recomputed field, not only the two hashes. Exact
+        # types, so True does not pass as 1 and 1.0 does not pass as 1.
+        # initial_graph_sha256 is checked above; steps are checked by the
+        # replay itself.
+        for key, value in again.items():
+            if key in ("initial_graph_sha256", "steps"):
+                continue
+            if type(record.get(key)) is not type(value) or record.get(key) != value:
                 reasons.append(f"{key} differs on replay")
     return {"status": "FAIL" if reasons else "PASS", "reasons": reasons}
 
