@@ -25,6 +25,11 @@ in little-endian byte order (`struct.Struct("<16f")`). Every slot must be finite
 | `8..11` | `32..44` | `node_vel_0.{x,y,z,w}` | Normalized velocity in `[0.0, 1024.0]` | `0.000122` |
 | `12..15` | `48..60` | `node_vel_1.{x,y,z,w}` | Normalized velocity in `[0.0, 1024.0]` | `0.000122` |
 
+Only slot 2's range is enforced by the encoder. The other domains in the
+table are descriptive: `encode_frame_64b_bytes` checks that every slot is
+finite in binary32, and no other slot range. Producers keep the other slots
+inside their domains, and the served shader clamps slot 1.
+
 ## Why slot 2 is a relative clock, never Unix wall-clock time (#78)
 
 IEEE-754 binary32 has 24 significand bits. At `1,762,560,000` s (2025–2026 Unix

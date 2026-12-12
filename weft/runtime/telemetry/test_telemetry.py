@@ -101,6 +101,16 @@ class TestWeftTelemetry(unittest.TestCase):
         with self.assertRaises(ValueError):
             encode_frame_64b_bytes([19.0, 0.2, 1762560000.0] + [0.0] * 13)
 
+        # Pack and encode enforce the same slot 2 domain on the input value.
+        # 8388608.4 rounds to the inclusive endpoint in binary32, so a check
+        # after rounding would accept it in encode and reject it in pack (#237).
+        for bad_time in (MAX_RELATIVE_CLOCK_SECONDS + 0.4, MAX_RELATIVE_CLOCK_SECONDS + 0.5, -0.001):
+            with self.subTest(bad_time=bad_time):
+                with self.assertRaises(ValueError):
+                    encode_frame_64b_bytes([19.0, 0.2, bad_time] + [0.0] * 13)
+        endpoint = encode_frame_64b_bytes([19.0, 0.2, MAX_RELATIVE_CLOCK_SECONDS] + [0.0] * 13)
+        self.assertEqual(decode_frame_64b_bytes(endpoint)[2], MAX_RELATIVE_CLOCK_SECONDS)
+
         # Values that overflow IEEE-754 binary32 raise ValueError, not OverflowError.
         with self.assertRaises(ValueError):
             encode_frame_64b_bytes([1e39] + [0.0] * 15)
