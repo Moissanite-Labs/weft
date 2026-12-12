@@ -193,6 +193,36 @@ class TestWeftInvariants(unittest.TestCase):
                     self.assertEqual(rem, bad)
                 self.assertEqual(reason, "non_finite_parameters")
 
+    def test_invalid_locked_mask_entries_reject_without_spending_budget(self) -> None:
+        # A fractional mask entry used to truncate to 0 in int(...) and
+        # unlock the frozen weight. A NaN entry raised instead of
+        # rejecting. Both now reject with the budget unchanged (#253).
+        for bad_entry in (0.9, 0.5, 1.0, "1", float("nan"), float("inf"), None):
+            with self.subTest(locked_mask=[bad_entry]):
+                ok, dist, rem, reason = verify_weight_update_safety_ex(
+                    [1.0], [2.0], R_INVARIANT, 10.0, 1.0, locked_mask=[bad_entry]
+                )
+                self.assertFalse(ok)
+                self.assertTrue(math.isinf(dist))
+                self.assertEqual(rem, 10.0)
+                self.assertEqual(reason, "invalid_locked_mask")
+        # Integer masks keep their meaning: nonzero locks, zero does not.
+        for locked_entry in (1, 2, True):
+            with self.subTest(locked_mask=[locked_entry]):
+                ok, _, rem, reason = verify_weight_update_safety_ex(
+                    [1.0], [2.0], R_INVARIANT, 10.0, 1.0, locked_mask=[locked_entry]
+                )
+                self.assertFalse(ok)
+                self.assertEqual(rem, 10.0)
+                self.assertEqual(reason, "non_finite_weights")
+        ok, dist, rem, reason = verify_weight_update_safety_ex(
+            [1.0], [2.0], R_INVARIANT, 10.0, 1.0, locked_mask=[0]
+        )
+        self.assertTrue(ok)
+        self.assertEqual(dist, 1.0)
+        self.assertEqual(rem, 9.0)
+        self.assertEqual(reason, "ok")
+
     def test_constants_block_matches_module(self) -> None:
         constants = self.vectors["constants"]
         self.assertEqual(constants["R_INVARIANT"], R_INVARIANT)
