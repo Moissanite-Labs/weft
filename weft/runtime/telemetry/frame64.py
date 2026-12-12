@@ -125,9 +125,13 @@ def encode_frame_64b_bytes(floats_16: Sequence[float]) -> bytes:
         vals = [_as_float32(x) for x in floats_16]
     except ValueError as exc:
         raise ValueError("All 16 frame64 floats must be finite in IEEE-754 binary32") from exc
-    if vals[2] < 0.0 or vals[2] > MAX_RELATIVE_CLOCK_SECONDS:
+    # Check the input value, not the binary32 rounding of it: 8388608.4
+    # rounds to the inclusive endpoint in binary32, and pack_uniform_frame_64b
+    # rejects it, so encode must reject it too (#237).
+    raw_system_time = float(floats_16[2])
+    if raw_system_time < 0.0 or raw_system_time > MAX_RELATIVE_CLOCK_SECONDS:
         raise ValueError(
-            f"Slot 2 system_time ({vals[2]!r}) exceeds relative-clock domain "
+            f"Slot 2 system_time ({raw_system_time!r}) exceeds relative-clock domain "
             f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}] (#78)"
         )
     return FRAME64_STRUCT.pack(*vals)
