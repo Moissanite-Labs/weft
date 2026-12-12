@@ -418,18 +418,36 @@ def _commitment_record(capacity: int, initial_bcp: bytes, steps: List[Dict[str, 
     }
 
 
+def _checked_step_pair(step: Any, n: int) -> Tuple[int, int]:
+    """Return a step record's (a, b), or raise ValueError naming step `n`.
+
+    `step`, `a`, and `b` must be exact ints. Records are JSON-shaped, and
+    equality alone would let True and 1.0 pass as step 1 while int() would
+    truncate 0.9 to node 0 and coerce "1" to node 1 (#259).
+    """
+    if not isinstance(step, dict):
+        raise ValueError(f"step {n}: not a step record")
+    if type(step.get("step")) is not int or step["step"] != n:
+        raise ValueError(f"step {n}: numbered {step.get('step')!r}")
+    a, b = step.get("a"), step.get("b")
+    if type(a) is not int or type(b) is not int:
+        raise ValueError(f"step {n}: a and b must be integers, got {a!r} and {b!r}")
+    return a, b
+
+
 def replay_execution(initial_bcp: bytes, steps: List[Dict[str, Any]]) -> FlatCombinatorVM:
     """Re-run `steps` from the initial graph, checking each step's op as it goes.
 
     Raises ValueError if a step is not an active pair, or yields a different op.
     """
+    if not isinstance(steps, (list, tuple)):
+        raise ValueError("steps must be a list of step records")
     vm = deserialize_graph_bcp(initial_bcp)
     vm.snapshot_initial_graph()
     for n, step in enumerate(steps, start=1):
-        if step.get("step") != n:
-            raise ValueError(f"step {n}: numbered {step.get('step')!r}")
+        a, b = _checked_step_pair(step, n)
         kwargs = {k: step[k] for k in ("tension", "metabolic_budget") if k in step}
-        op = vm.interact(step["a"], step["b"], **kwargs)
+        op = vm.interact(a, b, **kwargs)
         if op != step.get("op"):
             raise ValueError(f"step {n}: replay gave {op!r}, record says {step.get('op')!r}")
     return vm
@@ -477,14 +495,10 @@ def verify_execution(
         }
     vm.snapshot_initial_graph()
     for n, step in enumerate(steps, start=1):
-        if not isinstance(step, dict) or step.get("step") != n:
-            reasons.append(f"step {n}: numbered {step.get('step')!r}" if isinstance(step, dict) else f"step {n}: not a step record")
-            first_failing_step = n
-            break
         try:
-            a, b = int(step["a"]), int(step["b"])
-        except (KeyError, TypeError, ValueError) as exc:
-            reasons.append(f"step {n}: unreadable step: {exc}")
+            a, b = _checked_step_pair(step, n)
+        except ValueError as exc:
+            reasons.append(str(exc))
             first_failing_step = n
             break
         if strict and not vm.is_active_pair(a, b):
