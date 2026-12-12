@@ -102,6 +102,22 @@ class TestBCPStorageContract(unittest.TestCase):
             deserialize_graph_bcp(blob, max_capacity=3)
         self.assertEqual(deserialize_graph_bcp(blob, max_capacity=4).capacity, 4)
 
+    def test_capacity_arguments_reject_bool_float_and_string(self):
+        # bool is a subclass of int: False acted as a 0 limit, True as 1.
+        for blob, limit in ((packet(0), False), (packet(1), True)):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(ValueError, "max_capacity"):
+                    deserialize_graph_bcp(blob, max_capacity=limit)
+        self.assertEqual(deserialize_graph_bcp(packet(0), max_capacity=0).capacity, 0)
+        self.assertEqual(deserialize_graph_bcp(packet(1), max_capacity=1).capacity, 1)
+        # The VM read capacity with int(): True gave 1, 0.9 gave 0, "8" gave 8.
+        for capacity in (True, False, 0.9, 1.9, "8", -1, None):
+            with self.subTest(capacity=capacity):
+                with self.assertRaisesRegex(ValueError, "capacity"):
+                    FlatCombinatorVM(capacity=capacity)
+        self.assertEqual(FlatCombinatorVM(capacity=0).capacity, 0)
+        self.assertEqual(FlatCombinatorVM(capacity=np.int64(8)).capacity, 8)
+
     def test_serializer_rejects_malformed_storage(self):
         vm = FlatCombinatorVM(capacity=2)
         a = vm.alloc_node(vm.CON)
