@@ -74,55 +74,12 @@ import numpy as np
 
 RationalInput = Union[int, float, str, Fraction]
 
-FIXED_RADIX_DENOM: int = 1_000_000  # 10^-6 micro-units; bit_length() == 20 by construction
-
-
-def quantize_fixed_radix_q(
-    val: RationalInput,
-    *,
-    denom: int = FIXED_RADIX_DENOM,
-    direction: str,
-) -> Fraction:
-    """
-    Boundary quantizer: maps a float onto the fixed-radix lattice
-    `Fraction(ticks, denom)` (`denom = 10^6` default), so arbitrary sums of
-    quantized values keep a denominator dividing `denom` (<= 20 bits for
-    `denom = 10^6`, by construction). `direction` is REQUIRED and selects the
-    rounding applied to the exact binary value of the float:
-      - "up":      ceil   (conservative for costs and drifts, which must not round down)
-      - "down":    floor  (conservative for budgets and scales, which must not round up)
-      - "nearest": round-half-even on the exact rational value
-    Exact `Fraction`, `int`, and `"p/q"` `str` inputs pass through unchanged, so
-    an already-exact quantity is never silently rewritten. Used only where
-    bounded denominators are the stated goal (boundary audits); certificate
-    paths keep using `_to_q` and stay exact.
-    """
-    if direction not in ("up", "down", "nearest"):
-        raise ValueError(f"direction must be one of 'up', 'down', 'nearest', got {direction!r}")
-    if isinstance(val, (bool, np.bool_)):
-        raise ValueError("Boolean is not a valid rational input")
-    if isinstance(denom, (bool, np.bool_)) or not isinstance(denom, (int, np.integer)) or int(denom) <= 0:
-        raise ValueError("denom must be a positive integer")
-    denom = int(denom)
-    if isinstance(val, Fraction):
-        return val
-    if isinstance(val, (int, np.integer)):
-        return Fraction(int(val), 1)
-    if isinstance(val, str):
-        return Fraction(val)
-    if isinstance(val, (float, np.floating)):
-        fv = float(val)
-        if not math.isfinite(fv):
-            raise ValueError(f"Non-finite float {fv!r}")
-        scaled = Fraction.from_float(fv) * denom
-        if direction == "up":
-            ticks = math.ceil(scaled)
-        elif direction == "down":
-            ticks = math.floor(scaled)
-        else:
-            ticks = round(scaled)  # exact round-half-even on the Fraction
-        return Fraction(ticks, denom)
-    raise TypeError(f"Unsupported rational input: {type(val)!r}")
+# Single definition lives in synaptic_flow; re-exported here so existing
+# imports from this module keep working. See issue #237.
+try:
+    from .synaptic_flow import FIXED_RADIX_DENOM, quantize_fixed_radix_q
+except ImportError:  # standalone module load, no package context
+    from synaptic_flow import FIXED_RADIX_DENOM, quantize_fixed_radix_q  # type: ignore[no-redef]
 
 
 def _to_q(val: RationalInput) -> Fraction:

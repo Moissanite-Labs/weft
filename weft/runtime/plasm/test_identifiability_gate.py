@@ -165,6 +165,22 @@ class TestV11FixedRadixQuantizer(unittest.TestCase):
         with self.assertRaises(ValueError):
             quantize_fixed_radix_q(float("inf"), direction="down")
 
+    def test_quantizer_is_the_single_synaptic_flow_definition(self) -> None:
+        # Issue #237: one definition, re-exported. Both modules must expose
+        # the same function object and the same denominator constant.
+        from weft.runtime.plasm import identifiability_gate, synaptic_flow
+
+        self.assertIs(
+            identifiability_gate.quantize_fixed_radix_q,
+            synaptic_flow.quantize_fixed_radix_q,
+        )
+        self.assertEqual(
+            identifiability_gate.FIXED_RADIX_DENOM, synaptic_flow.FIXED_RADIX_DENOM
+        )
+        # Unsupported input now raises the synaptic_flow ValueError.
+        with self.assertRaises(ValueError):
+            quantize_fixed_radix_q(None, direction="up")  # type: ignore[arg-type]
+
     def test_fixed_radix_1e6_caps_denominator_at_20_bits_over_2500_steps(self) -> None:
         acc = Fraction(0, 1)
         for k in range(1, 2501):
