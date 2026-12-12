@@ -133,7 +133,9 @@ def _to_q(val: RationalInput) -> Fraction:
     if isinstance(val, str):
         return Fraction(val)
     if isinstance(val, float):
-        return Fraction.from_float(val).limit_denominator(10**9)
+        # Exact binary value. No limit_denominator: that rounded 0.1 to
+        # 1/10 and 1e-12 to 0, so receipts did not record the input.
+        return Fraction.from_float(val)
     raise TypeError(f"Unsupported rational input: {type(val)!r}")
 
 
