@@ -56,13 +56,63 @@ def site_tree_at(rev: str) -> str:
     ).strip()
 
 
+def dirty_site_entries() -> list[str]:
+    """Working-tree site/ entries that differ from HEAD, or are not in it.
+
+    Ignored files count: copy_weft_tree copies every file under site/, so
+    an ignored file there would reach dist/weft without being in the pin.
+    Files flagged assume-unchanged or skip-worktree count too, because
+    git status does not report their edits.
+    """
+    status = subprocess.run(
+        [
+            "git",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--",
+            "site",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if status.returncode != 0:
+        print(
+            f"error: could not check site/ for local changes: {status.stderr.strip()}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    entries = [line for line in status.stdout.splitlines() if line.strip()]
+    flagged = subprocess.run(
+        ["git", "ls-files", "-v", "--", "site"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if flagged.returncode != 0:
+        print(
+            f"error: could not list site/ index flags: {flagged.stderr.strip()}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    for line in flagged.stdout.splitlines():
+        tag, _, path = line.partition(" ")
+        if tag.islower() or tag == "S":
+            entries.append(f"{tag} {path} (index flag hides local edits)")
+    return entries
+
+
 def assert_weft_pin(manifest: dict) -> None:
-    """Require weft.site_tree to exist and to equal HEAD:site.
+    """Require weft.site_tree to exist, equal HEAD:site, and match site/.
 
     The pin is the git tree hash of site/, not a commit SHA, so it still
     resolves after a squash merge: the squash commit keeps the same site/
     tree. The build copies the working-tree site/ into dist/weft only after
-    this check passes, so the deployed mirror matches the pinned source.
+    this check passes, so site/ must also be clean: a local edit, an
+    untracked file, or an ignored file under site/ is not in the pin and
+    must not reach the deployed mirror.
     """
     pinned = (manifest.get("weft") or {}).get("site_tree")
     if not isinstance(pinned, str) or not pinned:
@@ -85,6 +135,16 @@ def assert_weft_pin(manifest: dict) -> None:
             f"{pinned} (HEAD:site={head_site})",
             file=sys.stderr,
         )
+        sys.exit(1)
+    dirty = dirty_site_entries()
+    if dirty:
+        print(
+            "error: site/ has local changes that are not in the pinned "
+            "weft site tree; commit, stash, or remove them before building:",
+            file=sys.stderr,
+        )
+        for entry in dirty:
+            print(f"  {entry}", file=sys.stderr)
         sys.exit(1)
 
 
