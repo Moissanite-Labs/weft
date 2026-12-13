@@ -15,6 +15,7 @@ hardware numbers when `sysctl` is unavailable (#16):
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
@@ -36,9 +37,16 @@ def _probe_darwin_sysctl() -> Optional[Dict[str, Any]]:
         load_str = subprocess.check_output(
             [sysctl_bin, "-n", "vm.loadavg"], text=True, stderr=subprocess.DEVNULL
         ).strip()
-        m = re.search(r"([0-9]+\.[0-9]+)", load_str)
-        load_1m = float(m.group(1)) if m else 0.5
-        if ncpu <= 0 or mem_bytes <= 0:
+        m = re.fullmatch(
+            r"\{?\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s+"
+            r"[+-]?[0-9]+(?:\.[0-9]+)?\s+"
+            r"[+-]?[0-9]+(?:\.[0-9]+)?\s*\}?",
+            load_str,
+        )
+        if m is None:
+            return None
+        load_1m = float(m.group(1))
+        if ncpu <= 0 or mem_bytes <= 0 or not math.isfinite(load_1m) or load_1m < 0.0:
             return None
         mem_gb = round(mem_bytes / (1024**3), 2)
         strain = min(1.0, load_1m / max(1, ncpu))
@@ -69,7 +77,7 @@ def _probe_linux_procfs(proc_meminfo_path: str = "/proc/meminfo") -> Optional[Di
             for line in fh:
                 if line.startswith("MemTotal:"):
                     parts = line.split()
-                    if len(parts) >= 2:
+                    if len(parts) >= 3 and parts[2] == "kB":
                         mem_kb = int(parts[1])
                     break
         if not mem_kb or mem_kb <= 0:
@@ -77,8 +85,10 @@ def _probe_linux_procfs(proc_meminfo_path: str = "/proc/meminfo") -> Optional[Di
         mem_gb = round(mem_kb / (1024**2), 2)
         try:
             load_1m = float(os.getloadavg()[0])
-        except OSError:
-            load_1m = 0.0
+        except (OSError, IndexError, TypeError, ValueError):
+            return None
+        if not math.isfinite(load_1m) or load_1m < 0.0:
+            return None
         strain = min(1.0, load_1m / max(1, ncpu))
         est_temp = round(38.5 + strain * 35.0, 2)
         return {
