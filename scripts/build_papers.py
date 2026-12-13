@@ -73,16 +73,57 @@ def template_digest() -> str:
     return h.hexdigest()
 
 
+SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+VERSION_RE = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\Z")
+COMMIT_RE = re.compile(r"[0-9a-f]{7,40}\Z")
+
+
 def load_paper(directory: Path) -> dict:
     text = (directory / "paper.md").read_text(encoding="utf-8")
     match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     if not match:
         raise SystemExit(f"{directory}/paper.md: missing YAML front matter")
-    meta = yaml.safe_load(match.group(1))
+    try:
+        meta = yaml.safe_load(match.group(1))
+    except (yaml.YAMLError, ValueError) as e:
+        raise SystemExit(f"{directory}/paper.md: front matter does not parse: {e}")
+    if not isinstance(meta, dict):
+        raise SystemExit(f"{directory}/paper.md: front matter must be a mapping of fields")
     for key in ("title", "subtitle", "number", "slug", "version", "date", "authors", "status", "commit", "abstract"):
         if key not in meta:
             raise SystemExit(f"{directory}/paper.md: front matter needs '{key}'")
+
+    def fail(key: str, want: str) -> None:
+        raise SystemExit(f"{directory}/paper.md: front matter '{key}' must be {want}, got {meta[key]!r}")
+
+    # The slug and version become path and file name parts under site/papers/,
+    # so they are checked as plain tokens, not trusted as paths.
+    for key in ("title", "subtitle", "authors", "status", "abstract"):
+        if not isinstance(meta[key], str) or not meta[key].strip():
+            fail(key, "a non-empty string")
+    if type(meta["number"]) is not int or meta["number"] < 0:
+        fail("number", "a non-negative integer")
+    if not isinstance(meta["slug"], str) or not SLUG_RE.match(meta["slug"]):
+        fail("slug", "lowercase words joined by single hyphens")
+    if not isinstance(meta["version"], str) or not VERSION_RE.match(meta["version"]):
+        fail("version", "a quoted version such as \"1.1\"")
+    if isinstance(meta["date"], dt.datetime) or not isinstance(meta["date"], (dt.date, str)):
+        fail("date", "a date such as 2026-11-08")
+    if isinstance(meta["date"], str):
+        try:
+            dt.date.fromisoformat(meta["date"])
+        except ValueError:
+            fail("date", "a date such as 2026-11-08")
+    if not isinstance(meta["commit"], str) or not COMMIT_RE.match(meta["commit"]):
+        fail("commit", "a hex commit hash")
+    if "keywords" in meta and (
+            not isinstance(meta["keywords"], list)
+            or any(not isinstance(k, str) or not k.strip() for k in meta["keywords"])):
+        fail("keywords", "a list of non-empty strings")
     figures = sorted((directory / "figures").glob("*")) if (directory / "figures").is_dir() else []
+    for f in figures:
+        if f.is_symlink() or not f.is_file():
+            raise SystemExit(f"{f}: figures must be regular files in the paper directory")
     h = hashlib.sha256((directory / "paper.md").read_bytes())
     for f in figures:
         h.update(f.name.encode())
@@ -93,6 +134,14 @@ def load_paper(directory: Path) -> dict:
 
 def find_papers() -> list[dict]:
     papers = [load_paper(d) for d in sorted(PAPERS.iterdir()) if (d / "paper.md").is_file()]
+    for key in ("slug", "number"):
+        seen: dict = {}
+        for p in papers:
+            if p[key] in seen:
+                raise SystemExit(
+                    f"{p['path']}/paper.md: front matter '{key}' {p[key]!r} "
+                    f"is already used by {seen[p[key]]}/paper.md")
+            seen[p[key]] = p["path"]
     return sorted(papers, key=lambda p: p["number"])
 
 
