@@ -167,5 +167,100 @@ class CheckLabPagesTest(unittest.TestCase):
                 self.assertIn(repr(bad), stderr.getvalue())
 
 
+class HrefFormsTest(unittest.TestCase):
+    def _check_lab(self, html: str) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        (dist / "index.html").write_text(html, encoding="utf-8")
+        (dist / "styles.css").write_text(
+            ":root { --gold: #d9c7a0; }\n", encoding="utf-8"
+        )
+        with (
+            mock.patch.object(verify, "DIST", dist),
+            mock.patch.object(verify, "WEFT", dist / "weft"),
+        ):
+            verify.check_lab_pages()
+
+    def test_bad_w3ft_href_in_any_form_fails(self) -> None:
+        for html in (
+            "<a href='https://w3ft.org.evil.com/x'>papers</a>\n",
+            '<a href = "https://w3ft.org.evil.com/x">papers</a>\n',
+            "<a href=https://w3ft.org.evil.com/x>papers</a>\n",
+        ):
+            with self.subTest(html=html):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self._check_lab(html)
+
+    def test_weft_mirror_href_in_any_form_fails(self) -> None:
+        for html in (
+            "<a href='/weft/papers/'>papers</a>\n",
+            '<a href = "/weft/papers/">papers</a>\n',
+            "<a href=/weft/papers/>papers</a>\n",
+        ):
+            with self.subTest(html=html):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self._check_lab(html)
+
+    def test_good_href_forms_pass(self) -> None:
+        self._check_lab(
+            "<a href='https://w3ft.org/papers/'>papers</a>\n"
+            '<a href = "https://w3ft.org">home</a>\n'
+            "<a href=https://example.com/x>other</a>\n"
+        )
+
+
+class WeftRewriteTextKindsTest(unittest.TestCase):
+    def _check_rewrites(self, files: dict[str, str]) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        weft = dist / "weft"
+        weft.mkdir()
+        (weft / "index.html").write_text(
+            '<a href="/weft/assets/site.css">a</a>'
+            '<a href="/weft/papers/">p</a>\n',
+            encoding="utf-8",
+        )
+        for name, text in files.items():
+            (weft / name).write_text(text, encoding="utf-8")
+        with (
+            mock.patch.object(verify, "DIST", dist),
+            mock.patch.object(verify, "WEFT", weft),
+        ):
+            verify.check_weft_rewrites()
+
+    def test_unprefixed_path_in_each_text_kind_fails(self) -> None:
+        for name in ("fig.svg", "widget.jsx", "notes.txt", "mod.mjs", "data.xml", "page"):
+            with self.subTest(name=name):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self._check_rewrites({name: '<a href="/assets/evil.css">x</a>\n'})
+
+    def test_prefixed_path_in_svg_passes(self) -> None:
+        self._check_rewrites({"fig.svg": '<a href="/weft/assets/site.css">x</a>\n'})
+
+
+class HeadersCatchallTest(unittest.TestCase):
+    def _check_headers(self, text: str) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        weft = Path(tmp.name)
+        (weft / "_headers").write_text(text, encoding="utf-8")
+        with mock.patch.object(verify, "WEFT", weft):
+            verify.check_headers_catchall()
+
+    def test_comment_only_catchall_fails(self) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._check_headers("# /weft/*\n")
+
+    def test_exact_rule_line_passes(self) -> None:
+        self._check_headers("/weft/*\n  X-Test: 1\n")
+        self._check_headers("/weft/*\r\n  X-Test: 1\r\n")
+
+    def test_unprefixed_catchall_fails(self) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._check_headers("/*\n  X-Test: 1\n/weft/*\n  X-Test: 1\n")
+
+
 if __name__ == "__main__":
     unittest.main()
