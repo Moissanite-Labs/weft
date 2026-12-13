@@ -52,9 +52,17 @@ def _keccak_f1600(state: list[list[int]]) -> None:
         state[0][0] ^= rc
 
 
-def keccak256(data: bytes | str) -> bytes:
+def keccak256(data: bytes | bytearray | memoryview | str) -> bytes:
     if isinstance(data, str):
         data = data.encode("utf-8")
+    elif isinstance(data, memoryview):
+        if data.format not in (None, "B", "b", "c"):
+            raise TypeError("keccak256 data must be bytes, bytearray, a byte memoryview, or str")
+        data = data.tobytes()
+    elif not isinstance(data, (bytes, bytearray)):
+        # bytearray(32) would build 32 zero bytes. An integer must not
+        # hash as data the caller never named.
+        raise TypeError("keccak256 data must be bytes, bytearray, a byte memoryview, or str")
     rate_bytes = 136  # (1600 - 512) // 8
     padded = bytearray(data)
     padded.append(0x01)
@@ -78,6 +86,6 @@ def keccak256(data: bytes | str) -> bytes:
     return bytes(out[:32])
 
 
-def keccak256_hex(data: bytes | str, prefix: bool = True) -> str:
+def keccak256_hex(data: bytes | bytearray | memoryview | str, prefix: bool = True) -> str:
     digest = keccak256(data).hex()
     return f"0x{digest}" if prefix else digest

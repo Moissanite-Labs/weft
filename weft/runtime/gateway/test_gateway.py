@@ -7,6 +7,7 @@ from pathlib import Path
 from weft.runtime.gateway import (
     EVENT_TOPIC_HASHES,
     LedgerTriadSimulator,
+    keccak256,
     keccak256_hex,
     validate_rpc_endpoint,
 )
@@ -26,6 +27,17 @@ class TestWeftGatewayAndLedger(unittest.TestCase):
         cap_topic = EVENT_TOPIC_HASHES["CapitalExcision"]
         self.assertEqual(len(cap_topic), 66)
         self.assertFalse(cap_topic.startswith("0x8f3e"), "Fabricated 0x8f3e topic prefix must not be used (#20 L7)")
+
+    def test_keccak256_rejects_input_that_is_not_bytes_or_str(self) -> None:
+        # bytearray(32) builds 32 zero bytes, so an integer used to hash
+        # as data the caller never named.
+        for bad in (0, 1, 32, True, False, [0, 1], (0, 1), None, 1.5):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    keccak256(bad)
+        self.assertEqual(keccak256(bytearray(b"abc")), keccak256(b"abc"))
+        self.assertEqual(keccak256(memoryview(b"abc")), keccak256(b"abc"))
+        self.assertEqual(keccak256("abc"), keccak256(b"abc"))
 
     def test_rpc_endpoint_guard_blocks_remote_by_default(self) -> None:
         """Issue #20/#30: gateway refuses remote RPC URLs unless allow_remote=True."""
