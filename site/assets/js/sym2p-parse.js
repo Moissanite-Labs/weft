@@ -3,29 +3,49 @@
  *
  * Field widths follow weft/design/craft.md:136-145: role and action/state are
  * single bytes as two hex digits; the sequence ID is a four-digit decimal
- * packet number. Must stay in step with weft/runtime/aywa/sym2p_codec.py.
+ * packet number. Must stay in step with weft/runtime/telemetry/sym2p_codec.py.
  */
 
 // Signed decimal with optional fraction and exponent (Python float repr can emit 1e-05).
-const METRIC_RE = /\((\w+)\s+(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\)/g;
+const METRIC_VALUE = "-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?";
+const METRIC_RE = new RegExp(`\\(([A-Za-z0-9_]+) (${METRIC_VALUE})\\)`, "g");
+// The whole line, in the only form the encoder produces: two hex digits, colon,
+// two hex digits, colon, four decimal digits, the payload, then either nothing
+// or the 64-character hash. The hash covers the payload only, so the header and
+// anything after the hash need this check to mean anything.
+const LINE_RE = new RegExp(
+  `:([0-9a-fA-F]{2}):([0-9a-fA-F]{2}):([0-9]{4})` +
+    `(\\[s-exp(?: |(?: \\([A-Za-z0-9_]+ ${METRIC_VALUE}\\))+|)\\])` +
+    `([0-9a-fA-F]{64})?`
+);
+
+function matchLine(line) {
+  if (typeof line !== "string") return null;
+  const trimmed = line.trim();
+  const match = LINE_RE.exec(trimmed);
+  if (!match || match[0] !== trimmed) return null;
+  return match;
+}
 
 export function parseSym2pLine(line) {
-  const trimmed = (line || "").trim();
-  if (!trimmed.startsWith(":")) {
-    throw new Error("SYM-2P line must start with ':'");
+  const match = matchLine(line);
+  if (!match) {
+    throw new Error("SYM-2P line is malformed");
   }
-  const role = parseInt(trimmed.slice(1, 3), 16);
-  const actionState = parseInt(trimmed.slice(4, 6), 16);
-  const sequence = parseInt(trimmed.slice(7, 11), 10);
-  const payloadStart = trimmed.indexOf("[");
-  const payloadEnd = trimmed.lastIndexOf("]");
-  if (payloadStart < 0 || payloadEnd < 0) {
-    throw new Error("SYM-2P s-expression missing");
-  }
-  const payload = trimmed.slice(payloadStart + 1, payloadEnd);
+  const role = parseInt(match[1], 16);
+  const actionState = parseInt(match[2], 16);
+  const sequence = parseInt(match[3], 10);
   const metrics = {};
-  for (const match of payload.matchAll(METRIC_RE)) {
-    metrics[match[1]] = parseFloat(match[2]);
+  for (const metric of match[4].matchAll(METRIC_RE)) {
+    const name = metric[1];
+    if (Object.hasOwn(metrics, name)) {
+      throw new Error(`SYM-2P metric ${name} appears more than once`);
+    }
+    const value = parseFloat(metric[2]);
+    if (!Number.isFinite(value)) {
+      throw new Error(`SYM-2P metric ${name} must be finite`);
+    }
+    metrics[name] = value;
   }
   return { role, actionState, sequence, metrics };
 }
@@ -37,14 +57,16 @@ export async function digestSha256Hex(text) {
 }
 
 export async function verifySym2pLine(line) {
-  const trimmed = (line || "").trim();
-  const payloadStart = trimmed.indexOf("[");
-  const payloadEnd = trimmed.lastIndexOf("]");
-  if (payloadStart < 0 || payloadEnd < 0) return false;
-  const payloadBlock = trimmed.slice(payloadStart, payloadEnd + 1);
-  const claimed = trimmed.slice(payloadEnd + 1, payloadEnd + 65);
+  const match = matchLine(line);
+  if (!match) return false;
+  const claimed = match[5] || "";
   // A line without a hash is unverified, not valid.
   if (claimed.length !== 64) return false;
-  const computed = await digestSha256Hex(payloadBlock);
+  try {
+    parseSym2pLine(line);
+  } catch {
+    return false;
+  }
+  const computed = await digestSha256Hex(match[4]);
   return claimed === computed;
 }

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { parseSym2pLine, verifySym2pLine } from "../../../site/assets/js/sym2p-parse.js";
+import { digestSha256Hex, parseSym2pLine, verifySym2pLine } from "../../../site/assets/js/sym2p-parse.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -75,4 +75,27 @@ test("treating verify result as verified.ok wrongly rejects valid packets", asyn
   const verified = await verifySym2pLine(GOLDEN_LINE);
   assert.equal(!verified.ok, true);
   assert.equal(!verified, false);
+});
+
+test("parser rejects malformed lines the hash does not cover", async () => {
+  const bad = [
+    GOLDEN_LINE + "JUNK",
+    ":0aXffY0042" + GOLDEN_LINE.slice(11),
+    ":-a:ff:0042" + GOLDEN_LINE.slice(11),
+    ":0a:ff:  42" + GOLDEN_LINE.slice(11),
+    ":0a:ff:+042" + GOLDEN_LINE.slice(11),
+  ];
+  for (const line of bad) {
+    assert.throws(() => parseSym2pLine(line), /malformed/);
+    assert.equal(await verifySym2pLine(line), false);
+  }
+});
+
+test("parser rejects duplicate and non-finite metrics", async () => {
+  for (const payload of ["[s-exp (m 1) (m 2)]", "[s-exp (m 1e400)]", "[hello (m 1)]"]) {
+    const digest = await digestSha256Hex(payload);
+    const line = ":01:03:0001" + payload + digest;
+    assert.throws(() => parseSym2pLine(line));
+    assert.equal(await verifySym2pLine(line), false);
+  }
 });
