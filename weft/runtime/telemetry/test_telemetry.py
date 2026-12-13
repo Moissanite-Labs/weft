@@ -3,6 +3,7 @@
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from weft.runtime.telemetry import (
@@ -45,6 +46,54 @@ class TestWeftTelemetry(unittest.TestCase):
             self.assertEqual(res["mem_gb"], round(32768000 / (1024**2), 2))
             self.assertGreater(res["ncpu"], 0)
             self.assertTrue(res["thermal_is_estimate"])
+
+    def test_host_metrics_failed_load_probe_never_invents_load(self) -> None:
+        """Issue #276: an unreadable or invalid load gives unavailable, not 0.5 or 0.0."""
+        hm = "weft.runtime.telemetry.host_metrics"
+        for load_str in ("garbage no numbers", "{ -1.00 0.50 0.25 }", "{ 1.00 }"):
+            with self.subTest(load_str=load_str):
+                outputs = iter(["8", "17179869184", load_str])
+                with patch(f"{hm}.os.path.exists", return_value=True), patch(
+                    f"{hm}.subprocess.check_output", side_effect=lambda *a, **k: next(outputs)
+                ):
+                    res = read_host_hardware_metrics(platform_override="darwin")
+                self.assertEqual(res["source"], "unavailable")
+                self.assertIsNone(res["load_1m"])
+
+        outputs = iter(["8", "17179869184", "{ 2.50 1.00 0.50 }"])
+        with patch(f"{hm}.os.path.exists", return_value=True), patch(
+            f"{hm}.subprocess.check_output", side_effect=lambda *a, **k: next(outputs)
+        ):
+            res = read_host_hardware_metrics(platform_override="darwin")
+        self.assertEqual(res["source"], "darwin-sysctl")
+        self.assertEqual(res["load_1m"], 2.5)
+        self.assertEqual(res["mem_gb"], 16.0)
+
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix="_meminfo") as tmp:
+            tmp.write("MemTotal:       32768000 kB\n")
+            tmp.flush()
+            for load in (OSError("no load"), (-2.0, 0.0, 0.0), (float("nan"), 0.0, 0.0)):
+                with self.subTest(load=load):
+                    kwargs = (
+                        {"side_effect": load} if isinstance(load, OSError) else {"return_value": load}
+                    )
+                    with patch(f"{hm}.os.getloadavg", **kwargs):
+                        res = read_host_hardware_metrics(
+                            platform_override="linux", proc_meminfo_path=tmp.name
+                        )
+                    self.assertEqual(res["source"], "unavailable")
+                    self.assertIsNone(res["load_1m"])
+
+        for meminfo in ("MemTotal:       32768 MB\n", "MemTotal:       32768000\n"):
+            with self.subTest(meminfo=meminfo):
+                with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix="_meminfo") as tmp:
+                    tmp.write(meminfo)
+                    tmp.flush()
+                    res = read_host_hardware_metrics(
+                        platform_override="linux", proc_meminfo_path=tmp.name
+                    )
+                self.assertEqual(res["source"], "unavailable")
+                self.assertIsNone(res["mem_gb"])
 
     def test_harvester_omits_suspended_accounts_and_separates_wall_clock(self) -> None:
         """Issues #15 & #78: omit suspended_accounts, keep slot 2 relative, and store integer wall time outside frame."""
