@@ -128,7 +128,9 @@ jobs:
       - name: Paper HTML is current and PDFs were built from current sources
         run: python3 scripts/build_papers.py --check
       - name: condensed.json still matches each paper page
-        run: python3 scripts/check_condensed.py
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_condensed.py
+          python3 scripts/check_condensed.py
 
   siliconcordat-bundle:
     # The Weft pin is the site/ tree hash (HEAD:site), which is present on a
