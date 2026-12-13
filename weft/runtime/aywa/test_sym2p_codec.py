@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s weft/runtime/aywa -p 'test_*.py'
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import unittest
@@ -90,6 +91,49 @@ class Sym2pRoundTrip(unittest.TestCase):
         parsed = parse_sym2p_line(line)
         self.assertTrue(parsed["hash_valid"])
         self.assertEqual((parsed["role"], parsed["action_state"], parsed["sequence"]), (1, 3, 1))
+
+    def test_encoder_rejects_inputs_that_do_not_round_trip(self):
+        bad = [
+            {"role": True, "metrics": {"m": 1}},
+            {"role": 1.0, "metrics": {"m": 1}},
+            {"action_state": "3", "metrics": {"m": 1}},
+            {"sequence": 42.0, "metrics": {"m": 1}},
+            {"metrics": {"m": "1) (evil 99"}},
+            {"metrics": {"a 1) (evil": 99}},
+            {"metrics": {"": 1}},
+            {"metrics": {"m": True}},
+            {"metrics": {"m": float("nan")}},
+            {"metrics": {"m": float("inf")}},
+            {"metrics": {"m": 10**400}},
+        ]
+        for kwargs in bad:
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                encode_sym2p_line(**kwargs)
+
+    def test_parser_rejects_malformed_lines(self):
+        good = encode_sym2p_line(metrics={"m": 1})
+        payload = "[s-exp (m 1)]"
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        bad = [
+            good + "JUNK",
+            ":01X03Y0001" + payload + digest,
+            ":-1:03:0001" + payload + digest,
+            ": 1:03:0001" + payload + digest,
+            ":01:03:  42" + payload + digest,
+            ":01:03:+042" + payload + digest,
+            ":01:03:0001[hello (m 1)]" + hashlib.sha256(b"[hello (m 1)]").hexdigest(),
+            ":01:03:0001[s-exp (m 1) junk]"
+            + hashlib.sha256(b"[s-exp (m 1) junk]").hexdigest(),
+            ":01:03:0001[s-exp (m 1) (m 2)]"
+            + hashlib.sha256(b"[s-exp (m 1) (m 2)]").hexdigest(),
+            ":01:03:0001[s-exp (m 1e400)]"
+            + hashlib.sha256(b"[s-exp (m 1e400)]").hexdigest(),
+            ":01",
+            ":[s-exp (m 1)]",
+        ]
+        for line in bad:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                parse_sym2p_line(line)
 
 
 if __name__ == "__main__":

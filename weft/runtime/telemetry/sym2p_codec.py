@@ -7,8 +7,11 @@ Extracted from weft/design/craft.md and weft/design/build.md.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from typing import Any
+
+_METRIC_NAME_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
 def encode_sym2p_line(
@@ -24,12 +27,25 @@ def encode_sym2p_line(
     fields are single bytes written as two hex digits (``0x01`` -> ``01``), and
     the sequence ID is a four-digit decimal packet number (``0042`` is packet 42).
     """
-    if not 0 <= role <= 0xFF:
-        raise ValueError(f"role must be a byte (0-255), got {role}")
-    if not 0 <= action_state <= 0xFF:
-        raise ValueError(f"action_state must be a byte (0-255), got {action_state}")
-    if not 0 <= sequence <= 9999:
-        raise ValueError(f"sequence must fit four decimal digits (0-9999), got {sequence}")
+    if type(role) is not int or not 0 <= role <= 0xFF:
+        raise ValueError(f"role must be a byte (0-255), got {role!r}")
+    if type(action_state) is not int or not 0 <= action_state <= 0xFF:
+        raise ValueError(f"action_state must be a byte (0-255), got {action_state!r}")
+    if type(sequence) is not int or not 0 <= sequence <= 9999:
+        raise ValueError(f"sequence must fit four decimal digits (0-9999), got {sequence!r}")
+    if not isinstance(metrics, dict):
+        raise ValueError(f"metrics must be a dict, got {type(metrics).__name__}")
+    for key, value in metrics.items():
+        if not isinstance(key, str) or _METRIC_NAME_RE.fullmatch(key) is None:
+            raise ValueError(f"metric name must match [A-Za-z0-9_]+, got {key!r}")
+        if type(value) not in (int, float):
+            raise ValueError(f"metric {key} must be an int or float, got {value!r}")
+        try:
+            finite = math.isfinite(value)
+        except OverflowError:
+            finite = False
+        if not finite:
+            raise ValueError(f"metric {key} must be finite, got {value!r}")
     parts = " ".join(f"({key} {value})" for key, value in metrics.items())
     payload = f"[s-exp {parts}]"
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -37,28 +53,40 @@ def encode_sym2p_line(
 
 
 # Signed decimal with optional fraction and exponent (Python float repr can emit 1e-05).
-_METRIC_RE = re.compile(r"\((\w+)\s+(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\)")
+_METRIC_VALUE = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
+_METRIC_RE = re.compile(rf"\(([A-Za-z0-9_]+) ({_METRIC_VALUE})\)")
+# The whole line, in the only form the encoder produces: two hex digits, colon,
+# two hex digits, colon, four decimal digits, the payload, then either nothing
+# or the 64-character hash. The hash covers the payload only, so the header and
+# anything after the hash need this check to mean anything.
+_LINE_RE = re.compile(
+    rf":([0-9a-fA-F]{{2}}):([0-9a-fA-F]{{2}}):([0-9]{{4}})"
+    rf"(\[s-exp(?: |(?: \([A-Za-z0-9_]+ {_METRIC_VALUE}\))+|)\])"
+    rf"([0-9a-fA-F]{{64}})?"
+)
 
 
 def parse_sym2p_line(line: str) -> dict[str, Any]:
-    line = line.strip()
-    if not line.startswith(":"):
-        raise ValueError("SYM-2P line must begin with role byte marker ':'")
-    role = int(line[1:3], 16) if len(line) >= 3 else 0
-    action_state = int(line[4:6], 16) if len(line) >= 6 else 0
-    sequence = int(line[7:11], 10) if len(line) >= 11 else 0
-    payload_start = line.find("[")
-    payload_end = line.rfind("]")
-    if payload_start < 0 or payload_end < 0:
-        raise ValueError("SYM-2P payload s-expression missing")
-    payload = line[payload_start + 1 : payload_end].strip()
-    trailing = line[payload_end + 1 :]
-    claimed_hash = trailing[:64] if len(trailing) >= 64 else ""
-    payload_for_hash = line[payload_start : payload_end + 1]
+    if not isinstance(line, str):
+        raise ValueError(f"SYM-2P line must be a str, got {type(line).__name__}")
+    match = _LINE_RE.fullmatch(line.strip())
+    if match is None:
+        raise ValueError("SYM-2P line is malformed")
+    role = int(match.group(1), 16)
+    action_state = int(match.group(2), 16)
+    sequence = int(match.group(3), 10)
+    payload_for_hash = match.group(4)
+    claimed_hash = match.group(5) or ""
     computed = hashlib.sha256(payload_for_hash.encode("utf-8")).hexdigest()
     metrics: dict[str, float] = {}
-    for match in _METRIC_RE.finditer(payload):
-        metrics[match.group(1)] = float(match.group(2))
+    for metric in _METRIC_RE.finditer(payload_for_hash):
+        name = metric.group(1)
+        if name in metrics:
+            raise ValueError(f"SYM-2P metric {name} appears more than once")
+        value = float(metric.group(2))
+        if not math.isfinite(value):
+            raise ValueError(f"SYM-2P metric {name} must be finite")
+        metrics[name] = value
     return {
         "role": role,
         "action_state": action_state,
