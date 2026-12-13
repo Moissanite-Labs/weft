@@ -56,38 +56,84 @@ FORBIDDEN_SITE_FIELD_PATHS = (
 )
 
 
+def _check_staged_source() -> None:
+    """Every allow-listed entry must exist as a real file or directory.
+
+    A symlink anywhere in the staged tree would copy its target, which can
+    sit outside `site/`, so symlinks are refused rather than followed.
+    Forbidden internal names and retired field paths are refused at any
+    depth and in any case, not only at the top level.
+    """
+    forbidden_names = {name.lower() for name in FORBIDDEN_INTERNAL_DOCS}
+    forbidden_paths = {rel.lower() for rel in FORBIDDEN_SITE_FIELD_PATHS}
+
+    def check(rel: str) -> None:
+        parts = rel.split(os.sep)
+        if any(part.lower() in forbidden_names for part in parts):
+            raise RuntimeError(f"Forbidden internal docs in Pages source: {rel}")
+        if rel.lower() in forbidden_paths:
+            raise RuntimeError(f"Retired field assets in Pages source (#79): {rel}")
+
+    for fname in PUBLIC_PAGES_FILES:
+        src = os.path.join(SITE, fname)
+        if os.path.islink(src) or not os.path.isfile(src):
+            raise RuntimeError(f"Allow-listed Pages file missing or a symlink: {fname}")
+        check(fname)
+    for dname in PUBLIC_PAGES_DIRS:
+        src = os.path.join(SITE, dname)
+        if os.path.islink(src) or not os.path.isdir(src):
+            raise RuntimeError(f"Allow-listed Pages directory missing or a symlink: {dname}")
+        check(dname)
+        for dirpath, dirnames, filenames in os.walk(src):
+            for name in dirnames + filenames:
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, SITE)
+                if os.path.islink(path):
+                    raise RuntimeError(f"Symlink in Pages source would copy its target: {rel}")
+                check(rel)
+
+
 def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
     """
     Stage ONLY the allow-listed public site files from `site/` into `dist_dir`
     so internal docs (`docs/corpus/`, `docs/program/`, `docs/whitepapers/`, etc.)
     never enter the published Pages artifact (#19).
     """
-    if os.path.exists(dist_dir):
-        shutil.rmtree(dist_dir)
-    os.makedirs(dist_dir, exist_ok=True)
+    dist = os.path.realpath(dist_dir)
+    site = os.path.realpath(SITE)
+    root = os.path.realpath(ROOT)
+    # The dist tree is removed before staging, so it must not be the
+    # source tree, a parent of it, or inside `site/`. A fresh `dist/`
+    # inside the repository stays allowed, as the docstring shows.
+    if dist in (site, root) or site.startswith(dist + os.sep) or root.startswith(dist + os.sep):
+        raise RuntimeError(f"Pages dist path overlaps the source tree: {dist_dir}")
+    if dist.startswith(site + os.sep):
+        raise RuntimeError(f"Pages dist path is inside site/: {dist_dir}")
+    # Validate the source before removing any previous dist, so a bad
+    # source tree leaves the last good bundle in place.
+    _check_staged_source()
+    if os.path.lexists(dist):
+        if os.path.islink(dist) or not os.path.isdir(dist):
+            raise RuntimeError(f"Pages dist path exists and is not a directory: {dist_dir}")
+        # Only a previous staging result may be removed. Anything else
+        # at the dist path is a wrong path, not a bundle to replace.
+        known = set(PUBLIC_PAGES_FILES) | set(PUBLIC_PAGES_DIRS)
+        unknown = sorted(set(os.listdir(dist)) - known)
+        if unknown:
+            raise RuntimeError(f"Pages dist path holds files staging did not write: {unknown}")
+        shutil.rmtree(dist)
+    os.makedirs(dist)
 
     staged: List[str] = []
     for fname in PUBLIC_PAGES_FILES:
-        src = os.path.join(SITE, fname)
-        if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(dist_dir, fname))
-            staged.append(fname)
+        shutil.copy2(os.path.join(SITE, fname), os.path.join(dist, fname))
+        staged.append(fname)
 
     for dname in PUBLIC_PAGES_DIRS:
-        src = os.path.join(SITE, dname)
-        if os.path.isdir(src):
-            shutil.copytree(src, os.path.join(dist_dir, dname))
-            staged.append(f"{dname}/")
+        shutil.copytree(os.path.join(SITE, dname), os.path.join(dist, dname))
+        staged.append(f"{dname}/")
 
-    leaked = [name for name in FORBIDDEN_INTERNAL_DOCS if os.path.exists(os.path.join(dist_dir, name))]
-    if leaked:
-        raise RuntimeError(f"Forbidden internal docs leaked into Pages dist: {leaked}")
-
-    field_leaked = [rel for rel in FORBIDDEN_SITE_FIELD_PATHS if os.path.exists(os.path.join(dist_dir, rel))]
-    if field_leaked:
-        raise RuntimeError(f"Retired field assets leaked into Pages dist (#79): {field_leaked}")
-
-    return {"dist_dir": dist_dir, "staged": staged, "leaked_internal_docs": leaked}
+    return {"dist_dir": dist_dir, "staged": staged, "leaked_internal_docs": []}
 
 
 def sync_docs_seed() -> Dict[str, Any]:
