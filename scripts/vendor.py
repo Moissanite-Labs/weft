@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -56,16 +57,83 @@ def sha256(path: Path) -> str:
 
 
 def check() -> list[str]:
-    manifest = json.loads(MANIFEST.read_text())
     errors = []
-    for name, source in manifest["sources"].items():
-        for upstream, entry in source["files"].items():
-            local = SITE / entry["path"]
-            if not local.is_file():
-                errors.append(f"missing vendored file site/{entry['path']} (from {name}:{upstream})")
-            elif sha256(local) != entry["sha256"]:
+
+    def object_without_duplicates(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                errors.append(f"site/VENDORED.json has duplicate key {key!r}")
+            obj[key] = value
+        return obj
+
+    try:
+        manifest = json.loads(
+            MANIFEST.read_text(), object_pairs_hook=object_without_duplicates
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        return errors + [f"cannot read site/VENDORED.json: {exc}"]
+
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("sources"), dict):
+        return errors + ["site/VENDORED.json must contain a sources object"]
+
+    sources = manifest["sources"]
+    for name in SOURCES:
+        if name not in sources:
+            errors.append(f"site/VENDORED.json is missing source {name}")
+    for name in sorted(set(sources) - set(SOURCES)):
+        errors.append(f"site/VENDORED.json has unknown source {name}")
+
+    for name, spec in SOURCES.items():
+        source = sources.get(name)
+        if source is None:
+            continue
+        if not isinstance(source, dict):
+            errors.append(f"site/VENDORED.json source {name} must be an object")
+            continue
+        if source.get("repository") != spec["repository"]:
+            errors.append(
+                f"site/VENDORED.json source {name} repository must be {spec['repository']}"
+            )
+        commit = source.get("commit")
+        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+            errors.append(f"site/VENDORED.json source {name} commit must be a full hex commit")
+            commit = "unknown"
+        files = source.get("files")
+        if not isinstance(files, dict):
+            errors.append(f"site/VENDORED.json source {name} files must be an object")
+            continue
+        for upstream in spec["files"]:
+            if upstream not in files:
+                errors.append(f"site/VENDORED.json is missing {name}:{upstream}")
+        for upstream in sorted(set(files) - set(spec["files"])):
+            errors.append(f"site/VENDORED.json has unknown file {name}:{upstream}")
+
+        for upstream, expected_path in spec["files"].items():
+            entry = files.get(upstream)
+            if entry is None:
+                continue
+            if not isinstance(entry, dict) or set(entry) != {"path", "sha256"}:
                 errors.append(
-                    f"site/{entry['path']} differs from {name}:{upstream}@{source['commit'][:12]}; "
+                    f"site/VENDORED.json entry {name}:{upstream} must contain only path and sha256"
+                )
+                continue
+            if entry["path"] != expected_path:
+                errors.append(
+                    f"site/VENDORED.json entry {name}:{upstream} path must be {expected_path}"
+                )
+            digest = entry["sha256"]
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                errors.append(
+                    f"site/VENDORED.json entry {name}:{upstream} sha256 must be 64 hex characters"
+                )
+                continue
+            local = SITE / expected_path
+            if not local.is_file():
+                errors.append(f"missing vendored file site/{expected_path} (from {name}:{upstream})")
+            elif sha256(local) != digest:
+                errors.append(
+                    f"site/{expected_path} differs from {name}:{upstream}@{commit[:12]}; "
                     "change it upstream, then run scripts/vendor.py"
                 )
     return errors
