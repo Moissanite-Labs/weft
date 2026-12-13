@@ -24,6 +24,15 @@ BAD_WEEFT_PATH = re.compile(
     r'(?<![\w-])(?<![\w/])/assets/|(?<![\w-])(?<![\w/])/papers/'
 )
 WEFT_OK = re.compile(r"/weft/assets/|/weft/papers/")
+# Text kinds the build copies or rewrites into dist/weft. Extensionless
+# files are rewritten by the build too, so they are read here as well.
+TEXT_SUFFIXES = {".html", ".css", ".js", ".mjs", ".jsx", ".json", ".svg", ".txt", ".xml"}
+# href in double quotes, single quotes, or unquoted, with optional spaces
+# around "=". The lookbehind keeps data-href and similar names out.
+HREF_VALUE = re.compile(
+    r"""(?<![-\w])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+))""",
+    re.I,
+)
 
 
 def fail(msg: str) -> None:
@@ -49,14 +58,15 @@ def iter_weft_text_files():
     for path in WEFT.rglob("*"):
         if not path.is_file():
             continue
-        if path.suffix.lower() in {".html", ".css", ".js", ".json"} or path.name == "_headers":
+        if path.suffix.lower() in TEXT_SUFFIXES or path.suffix == "":
             yield path
 
 
 def check_weft_rewrites() -> None:
     saw_assets = saw_papers = False
     for path in iter_weft_text_files():
-        text = path.read_text(encoding="utf-8")
+        # ASCII paths stay readable even when other bytes are not UTF-8.
+        text = path.read_bytes().decode("utf-8", errors="replace")
         if BAD_WEEFT_PATH.search(text):
             fail(f"unprefixed /assets or /papers in {path.relative_to(DIST)}")
         if "/weft/assets" in text:
@@ -69,9 +79,16 @@ def check_weft_rewrites() -> None:
 
 def check_headers_catchall() -> None:
     headers = (WEFT / "_headers").read_text(encoding="utf-8")
-    if "\n/*\n" in headers or headers.startswith("/*\n"):
+    # A rule line starts at the first column. Comment lines and indented
+    # header lines do not count, so "# /weft/*" is not a catch-all.
+    rules = [
+        line.rstrip()
+        for line in headers.splitlines()
+        if line and not line[0].isspace() and not line.startswith("#")
+    ]
+    if "/*" in rules:
         fail("_headers catch-all still /* instead of /weft/*")
-    if "/weft/*" not in headers:
+    if "/weft/*" not in rules:
         fail("_headers missing /weft/* catch-all")
 
 
@@ -101,6 +118,13 @@ def weft_href_ok(href: str) -> bool:
     return True
 
 
+def href_values(text: str) -> list[str]:
+    return [
+        next(group for group in match.groups() if group is not None)
+        for match in HREF_VALUE.finditer(text)
+    ]
+
+
 def lab_files() -> list[Path]:
     paths = [DIST / "index.html", DIST / "styles.css", DIST / "ml" / "index.html"]
     return [p for p in paths if p.is_file()]
@@ -116,11 +140,17 @@ def check_lab_pages() -> None:
         fail("lab styles missing champagne tokens")
     for path in lab_files():
         text = path.read_text(encoding="utf-8")
-        weft_hrefs = re.findall(r'href="([^"]*w3ft[^"]*)"', text, re.I)
-        for href in weft_hrefs:
-            if not weft_href_ok(href):
+        hrefs = href_values(text)
+        for href in hrefs:
+            if "w3ft" in href.lower() and not weft_href_ok(href):
                 fail(f"non-w3ft.org Weft href {href!r} in {path.name}")
-        if 'href="/weft' in text or "siliconcordat.com/weft" in text.lower():
+        mirror_link = any(
+            href == "/weft"
+            or href.startswith(("/weft/", "/weft?", "/weft#"))
+            or "siliconcordat.com/weft" in href.lower()
+            for href in hrefs
+        )
+        if mirror_link or "siliconcordat.com/weft" in text.lower():
             if "siliconcordat.com/weft is planned" not in text:
                 fail(f"lab page links to /weft mirror in {path.name}")
 
