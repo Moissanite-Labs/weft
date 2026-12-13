@@ -124,7 +124,9 @@ jobs:
           pandoc --version | head -1
           python3 -m pip install pyyaml
       - name: Zenodo and citation metadata agree, and every paper has a PDF
-        run: python3 scripts/zenodo_metadata.py --check
+        run: |
+          python3 -m unittest discover -s scripts -p test_zenodo_metadata.py
+          python3 scripts/zenodo_metadata.py --check
       - name: Paper HTML is current and PDFs were built from current sources
         run: python3 scripts/build_papers.py --check
       - name: condensed.json still matches each paper page

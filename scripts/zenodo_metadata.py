@@ -40,27 +40,84 @@ def load_zenodo() -> dict:
     return json.loads(ZENODO.read_text(encoding="utf-8"))
 
 
+def _non_empty_string(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _creator_names(meta: dict, errors: list[str]) -> list[str] | None:
+    creators = meta.get("creators")
+    if not isinstance(creators, list) or not creators:
+        errors.append(".zenodo.json: 'creators' must be a non-empty list")
+        return None
+    names = []
+    for i, creator in enumerate(creators):
+        if not isinstance(creator, dict) or not _non_empty_string(creator.get("name")):
+            errors.append(f".zenodo.json: creators[{i}] needs a non-empty 'name'")
+            return None
+        names.append(creator["name"])
+    return names
+
+
+def _author_names(cff: dict, errors: list[str]) -> list[str] | None:
+    authors = cff.get("authors")
+    if not isinstance(authors, list) or not authors:
+        errors.append("CITATION.cff: 'authors' must be a non-empty list")
+        return None
+    names = []
+    for i, author in enumerate(authors):
+        if (
+            not isinstance(author, dict)
+            or not _non_empty_string(author.get("family-names"))
+            or not _non_empty_string(author.get("given-names"))
+        ):
+            errors.append(
+                f"CITATION.cff: authors[{i}] needs non-empty 'family-names' and 'given-names'"
+            )
+            return None
+        names.append(f"{author['family-names']}, {author['given-names']}")
+    return names
+
+
 def check() -> list[str]:
     errors = []
-    meta = load_zenodo()
+    try:
+        meta = load_zenodo()
+    except (OSError, ValueError) as e:
+        meta = {}
+        errors.append(f".zenodo.json: cannot read it ({e})")
+    if not isinstance(meta, dict):
+        errors.append(".zenodo.json: top level must be an object")
+        meta = {}
     for key in REQUIRED:
-        if not meta.get(key):
+        if key not in meta:
             errors.append(f".zenodo.json: missing '{key}'")
+    for key in ("title", "description"):
+        if key in meta and not _non_empty_string(meta[key]):
+            errors.append(f".zenodo.json: '{key}' must be a non-empty string")
     if meta.get("upload_type") != "software":
         errors.append(".zenodo.json: upload_type must be 'software'")
     if meta.get("license") != SOFTWARE_LICENSE:
         errors.append(f".zenodo.json: license must be {SOFTWARE_LICENSE} (LICENSE)")
+    if meta.get("access_right") != "open":
+        errors.append(".zenodo.json: access_right must be 'open'")
     if "version" in meta:
         errors.append(".zenodo.json: leave 'version' out; Zenodo takes it from the release tag")
+    zen_names = _creator_names(meta, errors) if "creators" in meta else None
 
-    cff = yaml.safe_load(CITATION.read_text(encoding="utf-8"))
+    try:
+        cff = yaml.safe_load(CITATION.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as e:
+        cff = {}
+        errors.append(f"CITATION.cff: cannot read it ({e})")
+    if not isinstance(cff, dict):
+        errors.append("CITATION.cff: top level must be a mapping")
+        cff = {}
     if cff.get("license") != SOFTWARE_LICENSE:
         errors.append(f"CITATION.cff: license must be {SOFTWARE_LICENSE}")
-    if cff.get("title") != meta.get("title"):
+    if not _non_empty_string(cff.get("title")) or cff.get("title") != meta.get("title"):
         errors.append("CITATION.cff and .zenodo.json: titles differ")
-    cff_names = [f"{a['family-names']}, {a['given-names']}" for a in cff.get("authors", [])]
-    zen_names = [c["name"] for c in meta.get("creators", [])]
-    if cff_names != zen_names:
+    cff_names = _author_names(cff, errors)
+    if cff_names is not None and zen_names is not None and cff_names != zen_names:
         errors.append(f"creators differ: CITATION.cff {cff_names} vs .zenodo.json {zen_names}")
 
     for p in find_papers():
