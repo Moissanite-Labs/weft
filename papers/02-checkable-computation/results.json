@@ -200,8 +200,8 @@
     "single_char_mutations": {
       "header": {
         "mutants": 55,
-        "rejected": 6,
-        "accepted": 49
+        "rejected": 15,
+        "accepted": 40
       },
       "payload": {
         "mutants": 280,
