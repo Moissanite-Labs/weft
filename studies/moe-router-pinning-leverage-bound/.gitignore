@@ -1,0 +1,10 @@
+.lake/
+__pycache__/
+*.pyc
+*.o
+*.so
+*.olean
+*.ilean
+moe_pinning_cert
+c_o3
+c_san
