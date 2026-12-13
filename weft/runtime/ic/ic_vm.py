@@ -60,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import numbers
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
@@ -68,6 +69,18 @@ from weft.runtime.invariants import TENSION_MAX, verify_tension_bound
 from .bcp_codec import BCP_VERSION, NODE_ARITY, deserialize_graph_bcp, serialize_graph_bcp, validate_port_graph
 
 Port = Tuple[int, int]
+
+
+def _checked_int(value: Any, name: str) -> int:
+    """Return `value` as an int, rejecting bool and non-integer types.
+
+    Node, port, tag, and label arguments name a place in the net. Coercing
+    True, 0.9, or "1" with int() would act on node 1 or 0 instead of
+    failing, so only integer types pass. NumPy integers count.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise ValueError(f"{name} must be an integer, got {value!r}")
+    return int(value)
 
 EXEC_DOMAIN = b"WEFT-IC-EXEC-V2:"
 
@@ -120,16 +133,23 @@ class FlatCombinatorVM:
     def alloc_node(self, tag: int, aux_tag: int = 0) -> int:
         """Add a node with all ports open, in the lowest free slot."""
         self._require_unsealed()
-        if int(tag) not in self.ARITY:
+        tag = _checked_int(tag, "tag")
+        aux_tag = _checked_int(aux_tag, "aux_tag")
+        if tag not in self.ARITY:
             raise ValueError(f"unknown node tag {tag}")
+        if not -32768 <= aux_tag <= 32767:
+            raise ValueError(f"aux_tag {aux_tag} does not fit int16 storage")
         (idx,) = self._free_slots(1)
-        self._place(idx, int(tag), int(aux_tag))
+        self._place(idx, tag, aux_tag)
         return idx
 
     def free_node(self, idx: int) -> None:
         """Remove a node; ports wired to it become open."""
         self._require_unsealed()
-        self._release(int(idx))
+        idx = _checked_int(idx, "node")
+        if not 0 <= idx < self.capacity:
+            raise ValueError(f"node {idx} is outside the arena")
+        self._release(idx)
 
     def _release(self, idx: int) -> None:
         for i in range(3):
@@ -164,7 +184,10 @@ class FlatCombinatorVM:
         Any wire either port had before is cut, leaving its far end open.
         """
         self._require_unsealed()
-        node_a, port_a, node_b, port_b = int(node_a), int(port_a), int(node_b), int(port_b)
+        node_a = _checked_int(node_a, "node_a")
+        port_a = _checked_int(port_a, "port_a")
+        node_b = _checked_int(node_b, "node_b")
+        port_b = _checked_int(port_b, "port_b")
         self._check_port(node_a, port_a)
         self._check_port(node_b, port_b)
         if (node_a, port_a) == (node_b, port_b):
@@ -175,6 +198,10 @@ class FlatCombinatorVM:
 
     def peer(self, node: int, port: int) -> Optional[Port]:
         """The port wired to (node, port), or None if it is open."""
+        node = _checked_int(node, "node")
+        port = _checked_int(port, "port")
+        if not 0 <= node < self.capacity or not 0 <= port < 3:
+            raise ValueError(f"({node}, {port}) is outside the arena")
         m = int(self.ports[node, port])
         return None if m < 0 else (m, int(self.peer_ports[node, port]))
 
@@ -195,7 +222,11 @@ class FlatCombinatorVM:
         )
 
     def is_active_pair(self, a: int, b: int) -> bool:
-        a, b = int(a), int(b)
+        try:
+            a = _checked_int(a, "a")
+            b = _checked_int(b, "b")
+        except ValueError:
+            return False
         if a == b or not (0 <= a < self.capacity and 0 <= b < self.capacity):
             return False
         if self.FREE in (int(self.tags[a]), int(self.tags[b])):
@@ -285,7 +316,8 @@ class FlatCombinatorVM:
         tension: float = 22.0,
         metabolic_budget: float = 100.0,
     ) -> str:
-        a, b = int(a), int(b)
+        a = _checked_int(a, "a")
+        b = _checked_int(b, "b")
         if not self.is_active_pair(a, b):
             raise ValueError(f"({a}, {b}) is not an active pair (principal ports wired together)")
         ta, tb = int(self.tags[a]), int(self.tags[b])
@@ -375,6 +407,7 @@ class FlatCombinatorVM:
 
     def normalize(self, max_steps: int = 10_000, **kwargs: float) -> int:
         """Reduce the lowest active pair until none remain; return the step count."""
+        max_steps = _checked_int(max_steps, "max_steps")
         steps = 0
         while steps < max_steps:
             pairs = [p for p in self.active_pairs() if self.FRC not in (int(self.tags[p[0]]), int(self.tags[p[1]]))]

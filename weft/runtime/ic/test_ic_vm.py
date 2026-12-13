@@ -115,6 +115,51 @@ class TestRules(unittest.TestCase):
         with self.assertRaises(ValueError):
             vm.connect_ports(e, 1, c, 1)
 
+    def test_node_port_tag_and_label_arguments_must_be_integers(self) -> None:
+        # #265: int() coercion acted on a node the caller did not name, and
+        # an aux_tag past int16 wrapped to a different label.
+        vm, a, b = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)
+        c = vm.alloc_node(vm.CON)
+        bad_calls = [
+            lambda: vm.alloc_node(True),
+            lambda: vm.alloc_node(1.9),
+            lambda: vm.alloc_node("1"),
+            lambda: vm.alloc_node(vm.CON, aux_tag=True),
+            lambda: vm.alloc_node(vm.CON, aux_tag=0.9),
+            lambda: vm.alloc_node(vm.DUP, aux_tag=32768),
+            lambda: vm.alloc_node(vm.DUP, aux_tag=-32769),
+            lambda: vm.connect_ports(True, 0, c, 0),
+            lambda: vm.connect_ports(a, 0.9, c, 0),
+            lambda: vm.connect_ports(a, 1, "2", 0),
+            lambda: vm.free_node(True),
+            lambda: vm.free_node(0.9),
+            lambda: vm.free_node(-1),
+            lambda: vm.free_node(99),
+            lambda: vm.peer(True, 0),
+            lambda: vm.peer(a, "0"),
+            lambda: vm.peer(99, 0),
+            lambda: vm.peer(a, 3),
+            lambda: vm.interact(True, b),
+            lambda: vm.interact(a, "1"),
+            lambda: vm.normalize(max_steps=True),
+            lambda: vm.normalize(max_steps=1.9),
+        ]
+        for call in bad_calls:
+            with self.subTest(call=call):
+                with self.assertRaises(ValueError):
+                    call()
+        self.assertEqual(vm.live_nodes(), [a, b, c])
+        self.assertEqual(vm.peer(a, 0), (b, 0))
+        self.assertEqual(vm.reductions, 0)
+        self.assertFalse(vm.is_active_pair(True, b))
+        self.assertFalse(vm.is_active_pair(a, 1.0))
+        self.assertTrue(vm.is_active_pair(a, b))
+        # The int16 endpoints and plain ints still work.
+        lo = vm.alloc_node(vm.DUP, aux_tag=-32768)
+        hi = vm.alloc_node(vm.DUP, aux_tag=32767)
+        self.assertEqual(int(vm.aux_tags[lo]), -32768)
+        self.assertEqual(int(vm.aux_tags[hi]), 32767)
+
 
 class TestRecords(unittest.TestCase):
     def test_graph_is_sealed_after_snapshot(self) -> None:
