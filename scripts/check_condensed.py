@@ -183,6 +183,18 @@ def section_ids(root):
     return ids
 
 
+def _group(data, name, errors):
+    value = data.get(name, {})
+    if not isinstance(value, dict):
+        errors.append(f"{name} is not an object")
+        return {}
+    return value
+
+
+def _blank_or_non_text(values):
+    return any(not isinstance(v, str) or not v.strip() for v in values)
+
+
 def check_one(page, data_path):
     data = json.loads(Path(data_path).read_text(encoding="utf-8"))
     root = parse_page(page)
@@ -191,26 +203,42 @@ def check_one(page, data_path):
     foldable = set(foldable_section_ids(root))
 
     errors = []
-    blocks = data.get("blocks", {})
+    if not isinstance(data, dict):
+        errors.append("condensed data is not an object")
+        data = {}
+    blocks = _group(data, "blocks", errors)
+    groups = {group: _group(data, group, errors)
+              for group in ("headings", "tldr", "eli5")}
     for key, versions in blocks.items():
         if key not in page_keys:
             errors.append(f"block {key} matches no passage on the page")
         elif not isinstance(versions, list) or len(versions) != 3:
             errors.append(f"block {key} has {len(versions) if isinstance(versions, list) else 'non-list'} versions, want 3")
+        elif _blank_or_non_text(versions):
+            errors.append(f"block {key} has a blank or non-text version")
     for group in ("headings", "tldr", "eli5"):
         want = set(page_sections)
-        got = set(data.get(group, {}))
+        got = set(groups[group])
         for sid in sorted(got - want):
             errors.append(f"{group} has {sid}, no such section on the page")
         for sid in sorted((got & want) - foldable):
             errors.append(f"{group} has {sid}, a section with no direct <h2>: condense.js never shows it")
         # A page section with no entry is allowed: back matter sections
         # such as cite and references have no condensed form by design.
-    for sid, heads in data.get("headings", {}).items():
+    # A section entry in only some groups is never shown either:
+    # condense.js needs headings, tldr and eli5 together.
+    entered = set().union(*(set(groups[g]) for g in groups))
+    for sid in sorted(entered & foldable):
+        missing = [g for g in ("headings", "tldr", "eli5") if sid not in groups[g]]
+        if missing:
+            errors.append(f"section {sid} has no {' or '.join(missing)} entry: condense.js never shows it")
+    for sid, heads in groups["headings"].items():
         if not isinstance(heads, list) or len(heads) != 5:
             errors.append(f"headings for {sid} has {len(heads) if isinstance(heads, list) else 'non-list'} entries, want 5")
+        elif _blank_or_non_text(heads):
+            errors.append(f"headings for {sid} has a blank or non-text entry")
     for group in ("tldr", "eli5"):
-        for sid, line in data.get(group, {}).items():
+        for sid, line in groups[group].items():
             if not isinstance(line, str) or not line.strip():
                 errors.append(f"{group} for {sid} is not a line of text")
 
