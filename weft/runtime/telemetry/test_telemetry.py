@@ -7,6 +7,7 @@ from pathlib import Path
 
 from weft.runtime.telemetry import (
     FIXTURE_CAPTURED_AT_UNIX_S,
+    compute_gini,
     FRAME64_SLOT_SPECS,
     MAX_RELATIVE_CLOCK_SECONDS,
     decode_frame_64b_bytes,
@@ -106,6 +107,29 @@ class TestWeftTelemetry(unittest.TestCase):
             encode_frame_64b_bytes([1e39] + [0.0] * 15)
         with self.assertRaises(ValueError):
             float32_ulp_spacing(1e39)
+
+    def test_compute_gini_large_finite_and_bad_values(self) -> None:
+        """Issue #271: scaling must not change the index, and bad values reject."""
+        self.assertEqual(compute_gini([]), 0.0)
+        self.assertEqual(compute_gini([0, 0]), 0.0)
+        self.assertAlmostEqual(compute_gini([1, 2, 3]), 2.0 / 9.0)
+        # Negative values still clamp to 0.
+        self.assertAlmostEqual(compute_gini([-5, 5]), 0.5)
+        # Large finite values used to overflow the sum and return NaN.
+        self.assertEqual(compute_gini([1e308, 1e308]), 0.0)
+        self.assertAlmostEqual(compute_gini([1e308, 0]), 0.5)
+        self.assertAlmostEqual(compute_gini([1e308, 1e308, 0]), 1.0 / 3.0)
+        self.assertAlmostEqual(compute_gini([1e-320, 0]), 0.5)
+        for bad in (
+            [float("inf"), float("inf")],
+            [float("nan"), 1],
+            [True, 3],
+            ["3", 1],
+            [10**400, 1],
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    compute_gini(bad)
 
     def test_frame64_roundtrip_and_sym2p_roundtrip(self) -> None:
         """Interfaces I1 and I2: 64-byte frame and SYM-2P packet round-trip cleanly."""

@@ -21,6 +21,7 @@ WebGPU compute/render pipeline (`dashboard_layout.wgsl`) and Canvas2D fallback:
 from __future__ import annotations
 
 import math
+import numbers
 import struct
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -79,12 +80,32 @@ def float32_ulp_spacing(value: float) -> float:
 
 
 def compute_gini(values: Sequence[float]) -> float:
-    arr = sorted(float(max(0.0, x)) for x in values)
+    """Return the Gini index of `values`, with negative values clamped to 0.
+
+    Each value must be a finite real number. Bool is rejected: it is not a
+    measurement. The index is a ratio, so the values are scaled by their
+    maximum before summing. Large finite values then cannot overflow the
+    sum into NaN (#271).
+    """
+    checked = []
+    for x in values:
+        if isinstance(x, bool) or not isinstance(x, numbers.Real):
+            raise ValueError(f"compute_gini values must be real numbers, got {x!r}")
+        try:
+            value = float(x)
+        except OverflowError:
+            raise ValueError(f"compute_gini values must be finite, got {x!r}") from None
+        if not math.isfinite(value):
+            raise ValueError(f"compute_gini values must be finite, got {x!r}")
+        checked.append(max(0.0, value))
+    arr = sorted(checked)
     n = len(arr)
-    if n == 0 or sum(arr) == 0.0:
+    if n == 0 or arr[-1] == 0.0:
         return 0.0
-    cum = sum((i + 1) * val for i, val in enumerate(arr))
-    return float((2.0 * cum) / (n * sum(arr)) - (n + 1.0) / n)
+    scaled = [val / arr[-1] for val in arr]
+    total = sum(scaled)
+    cum = sum((i + 1) * val for i, val in enumerate(scaled))
+    return float((2.0 * cum) / (n * total) - (n + 1.0) / n)
 
 
 def pack_uniform_frame_64b(
