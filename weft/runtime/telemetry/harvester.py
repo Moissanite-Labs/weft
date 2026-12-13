@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -48,9 +49,33 @@ MOISSANITE_REPOS_FIXTURE: List[Dict[str, Any]] = [
 ]
 
 
+# GitHub login form: letters, digits, and single hyphens, no leading or
+# trailing hyphen, at most 39 characters.
+_ORG_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+_PAGE_SIZE = 100
+_MAX_PAGES = 100
+
+
+def _count_field(item: Dict[str, Any], field: str, default: int) -> int:
+    value = item.get(field, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(
+            f"repository {item.get('name')!r}: {field} must be a "
+            f"non-negative integer, got {value!r}"
+        )
+    return value
+
+
 def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) -> List[Dict[str, Any]]:
-    """Fetch live repository metadata from the GitHub REST API (#15)."""
-    url = f"https://api.github.com/orgs/{org}/repos?per_page=100&sort=updated"
+    """Fetch live repository metadata from the GitHub REST API (#15).
+
+    Raises ValueError when the response does not have the expected shape,
+    so a malformed payload never reaches the output labelled github-api.
+    The caller in harvest_moissanite_telemetry falls back to the labelled
+    fixture on any failure.
+    """
+    if not isinstance(org, str) or not _ORG_RE.match(org):
+        raise ValueError(f"org must be a GitHub login name, got {org!r}")
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "weft-telemetry-harvester/1.0",
@@ -59,24 +84,59 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw_repos = json.loads(resp.read().decode("utf-8"))
+    raw_repos: List[Any] = []
+    for page in range(1, _MAX_PAGES + 1):
+        url = (
+            f"https://api.github.com/orgs/{org}/repos"
+            f"?per_page={_PAGE_SIZE}&sort=updated&page={page}"
+        )
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            page_items = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(page_items, list):
+            raise ValueError(
+                f"GitHub repos response for {org!r} page {page} must be a "
+                f"list, got {type(page_items).__name__}"
+            )
+        raw_repos.extend(page_items)
+        if len(page_items) < _PAGE_SIZE:
+            break
+    else:
+        raise ValueError(
+            f"GitHub repos response for {org!r} did not end within "
+            f"{_MAX_PAGES} pages"
+        )
 
     by_name = {r["name"]: r for r in MOISSANITE_REPOS_FIXTURE}
     nodes: List[Dict[str, Any]] = []
+    seen_names = set()
     for item in raw_repos:
-        name = item.get("name", "unknown")
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"repository entry must be an object, got {item!r}"
+            )
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"repository name must be a non-empty string, got {name!r}")
+        if name in seen_names:
+            raise ValueError(f"duplicate repository name in response: {name!r}")
+        seen_names.add(name)
+        description = item.get("description")
+        if description is not None and not isinstance(description, str):
+            raise ValueError(
+                f"repository {name!r}: description must be a string or "
+                f"null, got {description!r}"
+            )
         base = by_name.get(name, {})
-        open_issues = int(item.get("open_issues_count", 0))
-        size_kb = max(1, int(item.get("size", 10)))
+        open_issues = _count_field(item, "open_issues_count", 0)
+        size_kb = max(1, _count_field(item, "size", 10))
         commits_est = int(base.get("commits", max(1, min(100, size_kb // 8))))
         prs_est = int(base.get("prs", max(1, open_issues // 2)))
         tension = round(min(0.84, 0.10 + 0.02 * open_issues + 0.003 * commits_est), 4)
         nodes.append(
             {
                 "name": name,
-                "role": item.get("description") or base.get("role", "Moissanite-Labs repository"),
+                "role": description or base.get("role", "Moissanite-Labs repository"),
                 "commits": commits_est,
                 "prs": prs_est,
                 "issues": open_issues,
