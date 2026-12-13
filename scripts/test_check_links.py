@@ -91,6 +91,61 @@ class CheckLinksTest(unittest.TestCase):
         self.assertEqual(checked, 1)
         self.assertEqual(missing, [])
 
+    def test_titled_and_reference_links_are_checked(self):
+        root = make_tree({
+            "README.md": (
+                '[titled](docs/missing.md "Title")\n'
+                "[ref][r]\n"
+                "\n"
+                "[r]: docs/also-missing.md\n"
+                '[ok](docs/a.md "Title")\n'
+                "[ok-ref][s]\n"
+                "\n"
+                "[s]: <docs/a.md>\n"
+            ),
+            "docs/a.md": "a\n",
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 4)
+        self.assertEqual(missing, [
+            ("README.md", 1, "docs/missing.md"),
+            ("README.md", 4, "docs/also-missing.md"),
+        ])
+
+    def test_link_forms_that_resolve(self):
+        root = make_tree({
+            "README.md": (
+                "[angle](<docs/a.md>)\n"
+                "[encoded](docs/my%20file.md)\n"
+                "[parens](docs/a(1).md)\n"
+                "[external](HTTPS://example.org/a)\n"
+            ),
+            "docs/a.md": "a\n",
+            "docs/my file.md": "a\n",
+            "docs/a(1).md": "a\n",
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 3)
+        self.assertEqual(missing, [])
+
+    def test_links_escaping_the_tree_count_as_missing(self):
+        root = make_tree({
+            "README.md": "[x](../outside_probe.txt)\n",
+            "site/index.html": '<a href="/../README.md">x</a>\n',
+        })
+        outside = os.path.join(os.path.dirname(root), "outside_probe.txt")
+        with open(outside, "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        try:
+            checked, missing = check_links.scan(root)
+        finally:
+            os.unlink(outside)
+        self.assertEqual(checked, 2)
+        self.assertEqual(sorted(missing), [
+            ("README.md", 1, "../outside_probe.txt"),
+            ("site/index.html", 1, "/../README.md"),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
