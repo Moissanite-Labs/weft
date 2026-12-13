@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -48,6 +51,51 @@ class MisplacedTest(unittest.TestCase):
         # "experiments.py" at the root or a paper's experiments.py is code, not a record.
         paths = ["experiments.py", "papers/02-checkable-computation/experiments.py", "auditor.py"]
         self.assertEqual(lanes.misplaced(paths), [])
+
+    def test_case_variants_fail(self) -> None:
+        paths = [
+            "Experiments/e1/README.md",
+            "AUDIT/ledger.json",
+            "Notes/idea.md",
+            "Incidents/x.md",
+            "docs/program/Experiments/e.md",
+            "docs/program/Audit/x.md",
+            "DOCS/design-notes/new.md",
+            "docs/Design-Notes/new.md",
+        ]
+        self.assertEqual(lanes.misplaced(paths), sorted(paths))
+
+    def test_bare_research_name_fails(self) -> None:
+        # git ls-files lists a symlink or submodule under a research name
+        # as one entry with no trailing slash.
+        paths = [
+            "experiments",
+            "audit",
+            "notes",
+            "incidents",
+            "docs/program/experiments",
+            "docs/design-notes",
+        ]
+        self.assertEqual(lanes.misplaced(paths), sorted(paths))
+
+    def test_non_utf8_filename_does_not_crash_the_check(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            try:
+                os.symlink("/tmp", root / "experiments")
+            except OSError:
+                self.skipTest("cannot create a symlink here")
+            fd = os.open(
+                os.path.join(os.fsencode(td), b"bad-\xff.txt"),
+                os.O_CREAT | os.O_WRONLY,
+            )
+            os.write(fd, b"x")
+            os.close(fd)
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            tracked = lanes.tracked_files(root)
+            self.assertEqual(len(tracked), 2)
+            self.assertEqual(lanes.misplaced(tracked), ["experiments"])
 
     def test_current_tree_is_clean(self) -> None:
         self.assertEqual(lanes.misplaced(lanes.tracked_files()), [])

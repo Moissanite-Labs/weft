@@ -43,15 +43,23 @@ def tracked_files(root: Path = ROOT) -> list[str]:
     out = subprocess.run(
         ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
     ).stdout
-    return [p for p in out.decode("utf-8").split("\0") if p]
+    # surrogateescape keeps a non-UTF-8 filename readable instead of
+    # crashing the check; the ASCII directory names still match.
+    return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
 def misplaced(paths: list[str]) -> list[str]:
     bad = []
     for path in paths:
-        if path.startswith(RESEARCH_DIRS):
+        # Git paths are case sensitive, so Experiments/ is a new directory
+        # that the exact lowercase prefixes would miss. A symlink or a
+        # submodule named experiments is listed with no trailing slash.
+        folded = path.casefold()
+        if any(folded == d[:-1] or folded.startswith(d) for d in RESEARCH_DIRS):
             bad.append(path)
-        elif path.startswith(DESIGN_NOTES_DIR) and path not in KEPT_DESIGN_NOTES:
+        elif (
+            folded == DESIGN_NOTES_DIR[:-1] or folded.startswith(DESIGN_NOTES_DIR)
+        ) and path not in KEPT_DESIGN_NOTES:
             bad.append(path)
     return sorted(bad)
 
