@@ -55,7 +55,9 @@ jobs:
       - name: Aywa daemon self-test
         run: python3 weft/runtime/aywa/weft_daemon.py --self-test
       - name: Site self-test (w3ft.org bundle in site/)
-        run: python3 weft/runtime/aywa/site_selftest.py
+        run: |
+          python3 -m unittest discover -s scripts -p test_vendor.py
+          python3 weft/runtime/aywa/site_selftest.py
       - name: Core and Mac runtime self-tests
         run: |
           python3 weft/runtime/core/selftest.py
