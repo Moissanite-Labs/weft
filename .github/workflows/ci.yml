@@ -52,6 +52,8 @@ jobs:
         run: python3 -m unittest discover -s weft/runtime/aywa -p 'test_*.py'
       - name: C7 Aywa and site modules (Node)
         run: node --test weft/runtime/aywa/test_*.mjs
+      - name: Snapshot script arguments (Node)
+        run: node --test scripts/test_snapshot_site.mjs
       - name: Aywa daemon self-test
         run: python3 weft/runtime/aywa/weft_daemon.py --self-test
       - name: Site self-test (w3ft.org bundle in site/)
