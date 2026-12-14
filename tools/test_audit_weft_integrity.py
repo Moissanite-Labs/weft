@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 import unittest
 
 from tools.audit_weft_integrity import (
@@ -77,6 +78,21 @@ class TestPipeSafeSplit(unittest.TestCase):
             split_markdown_table_row_pipe_safe("| a \\| b | c |"),
             ["a | b", "c"],
         )
+
+    def test_empty_cells_are_kept(self) -> None:
+        cases = [
+            ("| a |  |", ["a", ""]),
+            ("|  | b |", ["", "b"]),
+            ("|  |  |", ["", ""]),
+            ("||", [""]),
+            ("a||", ["a", ""]),
+            ("| a | b |", ["a", "b"]),
+            ("a | b", ["a", "b"]),
+            ("", []),
+        ]
+        for row, expected in cases:
+            with self.subTest(row=row):
+                self.assertEqual(split_markdown_table_row_pipe_safe(row), expected)
 
 
 def _seal(cert: dict) -> dict:
@@ -172,6 +188,57 @@ class TestTwoTierTamperProbe(unittest.TestCase):
             {"claim_ok": True, "certificate_sha256": 7}, lambda c: c.get("claim_ok") is True
         )
         self.assertEqual(res, {"ok": False, "reason": "digest_not_a_string"})
+
+    def test_empty_verdict_paths_does_not_pass(self) -> None:
+        res = probe_json_certificate_tamper_in_memory(
+            _sample_cert(), _lazy_hash_only_verifier, verdict_paths=[]
+        )
+        self.assertEqual(res, {"ok": False, "reason": "verdict_paths_empty"})
+
+    def test_malformed_verdict_paths_return_reason(self) -> None:
+        for verdict_paths in (123, "claim_ok", ["claim_ok"], [[]], [[True]], [[1.5]]):
+            with self.subTest(verdict_paths=verdict_paths):
+                res = probe_json_certificate_tamper_in_memory(
+                    _sample_cert(),
+                    _lazy_hash_only_verifier,
+                    verdict_paths=verdict_paths,
+                )
+                self.assertEqual(
+                    res, {"ok": False, "reason": "verdict_paths_malformed"}
+                )
+
+    def test_non_object_certificate_returns_reason(self) -> None:
+        for cert in (7, None, ["claim_ok"], "claim_ok"):
+            with self.subTest(cert=cert):
+                res = probe_json_certificate_tamper_in_memory(
+                    cert, lambda c: True
+                )
+                self.assertEqual(
+                    res, {"ok": False, "reason": "certificate_not_an_object"}
+                )
+
+    def test_large_float_mutation_stays_finite(self) -> None:
+        cert = _seal({"bound": 1e308})
+        seen = []
+
+        def verifier(candidate: dict) -> bool:
+            seen.append(candidate.get("bound"))
+            return _lazy_hash_only_verifier(candidate)
+
+        res = probe_json_certificate_tamper_in_memory(cert, verifier)
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["reason"], "rehashed_semantic_tamper_accepted")
+        self.assertTrue(all(math.isfinite(value) for value in seen), seen)
+        self.assertIn(5e307, seen)
+
+    def test_zero_denominator_rational_is_not_mutable(self) -> None:
+        cert = _seal({"bound_q": "1/0"})
+        res = probe_json_certificate_tamper_in_memory(
+            cert, _lazy_hash_only_verifier
+        )
+        self.assertEqual(
+            res, {"ok": False, "reason": "no_mutable_semantic_field_found"}
+        )
 
 
 if __name__ == "__main__":
