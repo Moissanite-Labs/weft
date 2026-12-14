@@ -46,6 +46,13 @@ EVENT_TOPIC_HASHES: Dict[str, str] = {
 }
 
 
+def _clean_identity(value: object) -> Optional[str]:
+    """Return the stripped string form of an address or hash, else None."""
+    if type(value) is not str:
+        return None
+    return value.strip()
+
+
 def _is_zero_address(addr: object) -> bool:
     if type(addr) is not str:
         return True
@@ -83,10 +90,20 @@ def validate_rpc_endpoint(rpc_url: str, *, allow_remote: bool = False) -> str:
         raise TypeError("rpc_url must be a str")
     if type(allow_remote) is not bool:
         raise TypeError("allow_remote must be a bool")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in rpc_url):
+        raise ValueError("RPC endpoint must not contain whitespace or control characters")
     parsed = urlparse(rpc_url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"Unsupported RPC scheme: {parsed.scheme}")
     host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError("RPC endpoint must include a host")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid RPC port in endpoint: {rpc_url}") from exc
+    if port is not None and not 1 <= port <= 65535:
+        raise ValueError(f"Invalid RPC port in endpoint: {rpc_url}")
     if not allow_remote and host not in ("127.0.0.1", "localhost", "::1"):
         raise PermissionError(
             f"Remote RPC endpoint '{rpc_url}' refused without allow_remote=True (#20/#30)"
@@ -95,6 +112,8 @@ def validate_rpc_endpoint(rpc_url: str, *, allow_remote: bool = False) -> str:
 
 
 def load_gateway_private_key(env_var: str = "WEFT_GATEWAY_PRIVATE_KEY") -> Optional[str]:
+    if type(env_var) is not str or not env_var.strip():
+        raise TypeError("env_var must be a non-empty str")
     val = os.environ.get(env_var, "").strip()
     return val if val else None
 
@@ -129,8 +148,12 @@ class LedgerTriadSimulator:
     lineage_dag: Dict[str, str] = field(default_factory=dict)
     disputes: Dict[int, StructuralDisputeRecord] = field(default_factory=dict)
     event_log: List[Dict[str, object]] = field(default_factory=list)
+    _next_dispute_id: int = field(default=1, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        cleaned_governor = _clean_identity(self.governor_core)
+        if cleaned_governor is not None:
+            self.governor_core = cleaned_governor
         if _is_zero_address(self.governor_core):
             raise ValueError("ASL_ERROR: INVALID_GOVERNOR_ADDRESS")
         if type(self.enforce_independent_adjudicator) is not bool:
@@ -144,8 +167,14 @@ class LedgerTriadSimulator:
             self.total_supply, "ASL_ERROR: INVALID_TOTAL_SUPPLY"
         )
         self.balances[self.governor_core] = self.total_supply
+        if type(self.disputes) is dict:
+            existing = [key for key in self.disputes if type(key) is int]
+            if existing:
+                self._next_dispute_id = max(existing) + 1
 
     def allocate_metabolic_seed(self, caller: str, recipient: str, amount: int) -> None:
+        caller = _clean_identity(caller) or ""
+        recipient = _clean_identity(recipient) or ""
         if caller != self.governor_core:
             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
         if _is_zero_address(recipient):
@@ -155,6 +184,8 @@ class LedgerTriadSimulator:
         self.balances[recipient] = self.balances.get(recipient, 0) + amount
 
     def set_harness_authorization(self, caller: str, harness: str, authorized: bool) -> None:
+        caller = _clean_identity(caller) or ""
+        harness = _clean_identity(harness) or ""
         if caller != self.governor_core:
             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
         if _is_zero_address(harness):
@@ -164,10 +195,16 @@ class LedgerTriadSimulator:
         self.authorized_harnesses[harness] = authorized
 
     def register_genotype(self, creator: str, weight_hash: str, genotype_root: str) -> None:
+        creator = _clean_identity(creator) or ""
+        weight_hash = _clean_identity(weight_hash) or ""
+        cleaned_root = _clean_identity(genotype_root)
         if _is_zero_address(creator):
             raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
         if _is_zero_hash(weight_hash):
             raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+        if not cleaned_root:
+            raise ValueError("ASL_ERROR: INVALID_GENOTYPE_ROOT")
+        genotype_root = cleaned_root
         if weight_hash in self.registries:
             raise ValueError("ASL_ERROR: GENOTYPE_ALREADY_REGISTERED")
         self.registries[weight_hash] = creator
@@ -182,6 +219,9 @@ class LedgerTriadSimulator:
         )
 
     def record_cross_splicing(self, splicer: str, child_hash: str, parent_hash: str) -> None:
+        splicer = _clean_identity(splicer) or ""
+        child_hash = _clean_identity(child_hash) or ""
+        parent_hash = _clean_identity(parent_hash) or ""
         if _is_zero_address(splicer):
             raise ValueError("ASL_ERROR: INVALID_SPLICER_ADDRESS")
         if _is_zero_hash(child_hash) or _is_zero_hash(parent_hash):
@@ -215,7 +255,9 @@ class LedgerTriadSimulator:
         )
 
     def get_creator(self, weight_hash: str) -> Optional[str]:
-        cursor: Optional[str] = weight_hash
+        cursor: Optional[str] = _clean_identity(weight_hash)
+        if not cursor:
+            return None
         for _ in range(self.max_lineage_depth):
             if not cursor:
                 break
@@ -232,6 +274,10 @@ class LedgerTriadSimulator:
         value: int,
         weight_hash: str,
     ) -> Tuple[int, int]:
+        caller = _clean_identity(caller) or ""
+        swarm = _clean_identity(swarm) or ""
+        creator = _clean_identity(creator) or ""
+        weight_hash = _clean_identity(weight_hash) or ""
         if caller != self.governor_core and not self.authorized_harnesses.get(caller, False):
             raise PermissionError("ASL_ERROR: UNAUTHORIZED_HARNESS_NODE")
         if _is_zero_address(swarm):
@@ -269,6 +315,9 @@ class LedgerTriadSimulator:
         weight_hash: str,
         tension_telemetry: float,
     ) -> int:
+        reporting_harness = _clean_identity(reporting_harness) or ""
+        rogue_swarm = _clean_identity(rogue_swarm) or ""
+        weight_hash = _clean_identity(weight_hash) or ""
         if _is_zero_address(reporting_harness):
             raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
         if _is_zero_address(rogue_swarm):
@@ -278,7 +327,10 @@ class LedgerTriadSimulator:
         t_val = _require_finite_non_negative_tension(tension_telemetry)
         if not verify_tension_bound(t_val)["excision_triggered"]:
             raise ValueError("ASL_ERROR: NORMAL_OPERATIONAL_HOMEOSTASIS_NO_INTERVENTION_REQUIRED")
-        dispute_id = len(self.disputes) + 1
+        dispute_id = self._next_dispute_id
+        while dispute_id in self.disputes:
+            dispute_id += 1
+        self._next_dispute_id = dispute_id + 1
         rec = StructuralDisputeRecord(
             dispute_id=dispute_id,
             reporting_harness=reporting_harness,
@@ -305,6 +357,7 @@ class LedgerTriadSimulator:
         dispute_id: int,
         confirm_malicious: bool,
     ) -> Optional[str]:
+        caller = _clean_identity(caller) or ""
         if caller != self.governor_core:
             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
         if type(confirm_malicious) is not bool:
