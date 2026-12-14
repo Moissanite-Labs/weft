@@ -22,12 +22,24 @@ loops and wires between the two agents of the pair are handled uniformly.
 from __future__ import annotations
 
 import itertools
+import math
 import random
 from dataclasses import dataclass, field
 
 ERA, CON, DUP, SUP = 0, 1, 2, 5
 ARITY = {ERA: 0, CON: 2, DUP: 2, SUP: 2}
 NAMES = {ERA: "ERA", CON: "CON", DUP: "DUP", SUP: "SUP"}
+
+
+def _is_int(value) -> bool:
+    return type(value) is int
+
+
+def _check_kind_label(kind, label) -> None:
+    if not _is_int(kind) or kind not in ARITY:
+        raise ValueError(f"kind must be one of ERA, CON, DUP, SUP, got {kind!r}")
+    if not _is_int(label) or label < 0:
+        raise ValueError(f"label must be a non-negative integer, got {label!r}")
 
 
 @dataclass
@@ -39,19 +51,42 @@ class Net:
 
     # -- construction ----------------------------------------------------
     def add(self, kind: int, label: int = 0) -> int:
+        _check_kind_label(kind, label)
+        if not _is_int(self._next) or self._next < 0:
+            raise ValueError(f"next agent id must be a non-negative integer, got {self._next!r}")
         a = self._next
-        self._next += 1
+        while a in self.kind or a in self.label:
+            a += 1
+        self._next = a + 1
         self.kind[a] = kind
         self.label[a] = label
         return a
 
+    def _check_port(self, p) -> None:
+        if type(p) is not tuple or len(p) != 2 or not _is_int(p[0]) or not _is_int(p[1]):
+            raise ValueError(f"port must be an (agent, index) pair of integers, got {p!r}")
+        a, i = p
+        if a not in self.kind:
+            raise ValueError(f"port {p!r} names an agent that is not in the net")
+        _check_kind_label(self.kind[a], self.label.get(a))
+        if not 0 <= i <= ARITY[self.kind[a]]:
+            raise ValueError(f"port {p!r} is outside the ports of {NAMES[self.kind[a]]}")
+
     def link(self, p, q) -> None:
+        self._check_port(p)
+        self._check_port(q)
         if p == q:
             raise ValueError("a port cannot be wired to itself")
+        for port in (p, q):
+            if port in self.wire:
+                raise ValueError(f"port {port!r} is already wired to {self.wire[port]!r}")
         self.wire[p] = q
         self.wire[q] = p
 
     def ports(self, a: int):
+        if not _is_int(a) or a not in self.kind:
+            raise ValueError(f"agent {a!r} is not in the net")
+        _check_kind_label(self.kind[a], self.label.get(a))
         return [(a, i) for i in range(ARITY[self.kind[a]] + 1)]
 
     def copy(self) -> "Net":
@@ -60,16 +95,25 @@ class Net:
     # -- validity ---------------------------------------------------------
     def check(self) -> None:
         """Raise if the net is not a closed, well-formed port graph."""
+        if set(self.kind) != set(self.label):
+            raise ValueError("every agent must have exactly one kind and one label")
+        for a in self.kind:
+            if not _is_int(a) or a < 0:
+                raise ValueError(f"agent id must be a non-negative integer, got {a!r}")
+            _check_kind_label(self.kind[a], self.label[a])
         all_ports = {p for a in self.kind for p in self.ports(a)}
         if set(self.wire) != all_ports:
             raise ValueError("every port must be wired exactly once (closed net)")
         for p, q in self.wire.items():
+            self._check_port(q)
             if self.wire.get(q) != p or p == q:
                 raise ValueError(f"wire {p}->{q} is not reciprocal")
 
     def active_pairs(self) -> list[tuple[int, int]]:
         out = []
         for a in sorted(self.kind):
+            if (a, 0) not in self.wire:
+                raise ValueError("every port must be wired exactly once (closed net)")
             b, i = self.wire[(a, 0)]
             if i == 0 and a < b:
                 out.append((a, b))
@@ -124,6 +168,8 @@ class Net:
             self.wire[q] = p
 
     def reduce(self, a: int, b: int) -> str:
+        if not _is_int(a) or not _is_int(b) or a == b:
+            raise ValueError("not an active pair")
         if self.wire.get((a, 0)) != (b, 0):
             raise ValueError("not an active pair")
         ka, kb, la, lb = self.kind[a], self.kind[b], self.label[a], self.label[b]
@@ -166,6 +212,27 @@ def random_closed_net(rng: random.Random, n_agents: int, simple: bool, labels: i
     between the same pair of agents, the cases the VM's representation cannot
     tell apart.
     """
+    if not _is_int(n_agents) or n_agents < 1:
+        raise ValueError(f"n_agents must be a positive integer, got {n_agents!r}")
+    if type(simple) is not bool:
+        raise ValueError(f"simple must be a bool, got {simple!r}")
+    if not _is_int(labels) or labels < 1:
+        raise ValueError(f"labels must be a positive integer, got {labels!r}")
+    if not _is_int(max_tries) or max_tries < 1:
+        raise ValueError(f"max_tries must be a positive integer, got {max_tries!r}")
+    if type(kinds) not in (tuple, list) or not kinds:
+        raise ValueError(f"kinds must be a non-empty tuple or list, got {kinds!r}")
+    for kind in kinds:
+        _check_kind_label(kind, 0)
+    if len(set(kinds)) != len(kinds):
+        raise ValueError(f"kinds must not repeat a kind, got {kinds!r}")
+    if type(weights) not in (tuple, list) or len(weights) != len(kinds):
+        raise ValueError("weights must have one entry per kind")
+    for weight in weights:
+        if type(weight) not in (int, float) or not math.isfinite(weight) or weight < 0:
+            raise ValueError(f"weights must be finite and non-negative, got {weights!r}")
+    if sum(weights) <= 0:
+        raise ValueError("weights must not all be zero")
     for _ in range(max_tries):
         net = Net()
         for _ in range(n_agents):
