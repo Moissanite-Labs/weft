@@ -1,10 +1,10 @@
 {
   "ast_hygiene": {
     "ast_clean": true,
-    "ast_nodes_scanned": 8335,
+    "ast_nodes_scanned": 8675,
     "filename": "mesanet_spd_cg_guard.py"
   },
-  "certificate_sha256": "92b9cdc9cb2d3b766bda7632abfac405d8adb5a28a4c3ca5734a03a0cd3b5c6a",
+  "certificate_sha256": "4e3a622c115e502cddc16da9c725880f3c6b852c9093681cff1bf849f9247a08",
   "execution_mode": "cpu_only_pure_q_stdlib",
   "negative_controls": {
     "all_rejected": true,

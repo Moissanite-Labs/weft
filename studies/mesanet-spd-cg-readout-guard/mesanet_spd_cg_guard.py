@@ -180,9 +180,15 @@ def parse_q(text: Any) -> Fraction:
     num_s, den_s = parts[0], parts[1]
     require_guard(bool(re.fullmatch(r"-?[0-9]+", num_s)), "ERR_BAD_Q_STR", f"Invalid numerator: {text!r}")
     require_guard(bool(re.fullmatch(r"[0-9]+", den_s)), "ERR_BAD_Q_STR", f"Invalid denominator: {text!r}")
-    den = int(den_s)
+    try:
+        num = int(num_s)
+        den = int(den_s)
+    except ValueError as exc:
+        raise GuardViolationError("ERR_BAD_Q_STR", f"Rational string too large: {text[:32]!r}") from exc
     require_guard(den > 0, "ERR_BAD_Q_STR", f"Zero denominator in {text!r}")
-    return Fraction(int(num_s), den)
+    value = Fraction(num, den)
+    require_guard(q_to_str(value) == text, "ERR_BAD_Q_STR", f"Non-canonical rational string: {text!r}")
+    return value
 
 
 def q_to_str(val: Fraction) -> str:
@@ -197,8 +203,30 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def canonical_json_bytes(payload: Mapping[str, Any]) -> bytes:
-    """Deterministic ASCII canonical JSON serialization."""
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    """Deterministic ASCII canonical JSON serialization of a strict JSON payload.
+
+    Only dict, list, str, int, bool, and None values are accepted, with string
+    dict keys. Anything else is rejected instead of being coerced, so the
+    bytes always parse back through parse_strict_json.
+    """
+    require_guard(isinstance(payload, dict), "ERR_BAD_CANONICAL_JSON", "Payload must be a JSON object")
+    stack: list[Any] = [payload]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            for key, item in value.items():
+                require_guard(type(key) is str, "ERR_BAD_CANONICAL_JSON", f"JSON object key must be str, got {type(key).__name__}")
+                stack.append(item)
+        elif isinstance(value, list):
+            stack.extend(value)
+        elif value is None or type(value) in (str, int, bool):
+            pass
+        else:
+            raise GuardViolationError("ERR_BAD_CANONICAL_JSON", f"Value is not strict JSON: {type(value).__name__}")
+    try:
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    except ValueError as exc:
+        raise GuardViolationError("ERR_BAD_CANONICAL_JSON", f"Payload cannot be rendered as canonical JSON: {exc}") from exc
 
 
 def certificate_payload_sha256(payload: Mapping[str, Any]) -> str:
@@ -223,6 +251,7 @@ def parse_strict_json(raw_text: str) -> Any:
             out[k] = v
         return out
 
+    require_guard(type(raw_text) is str, "ERR_JSON_PARSE", f"JSON text must be str, got {type(raw_text).__name__}")
     try:
         return json.loads(
             raw_text,
@@ -230,7 +259,11 @@ def parse_strict_json(raw_text: str) -> Any:
             parse_float=reject_float,
             object_pairs_hook=no_dup_pairs,
         )
+    except GuardViolationError:
+        raise
     except json.JSONDecodeError as exc:
+        raise GuardViolationError("ERR_JSON_PARSE", f"Malformed JSON: {exc}") from exc
+    except (ValueError, RecursionError) as exc:
         raise GuardViolationError("ERR_JSON_PARSE", f"Malformed JSON: {exc}") from exc
 
 
@@ -291,7 +324,11 @@ def _check_scope_dup_defs(scope_node: ast.Module | ast.FunctionDef | ast.AsyncFu
 
 def check_pure_q_ast(source_text: str, filename: str) -> dict[str, Any]:
     """Verify Python source contains zero bare asserts, floats, '/', '**', or banned calls."""
-    tree = ast.parse(source_text, filename=filename)
+    require_guard(type(source_text) is str, "ERR_AST_PARSE", f"Source text must be str, got {type(source_text).__name__}")
+    try:
+        tree = ast.parse(source_text, filename=filename)
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        raise GuardViolationError("ERR_AST_PARSE", f"Source does not parse in {filename}: {exc}") from exc
     _check_scope_dup_defs(tree)
     node_count = 0
     for node in ast.walk(tree):
@@ -318,6 +355,8 @@ def check_pure_q_ast(source_text: str, filename: str) -> dict[str, Any]:
             for alias in node.names:
                 if alias.name in BANNED_PY_CALLS or alias.name in BANNED_DUNDER_ATTRS:
                     raise GuardViolationError("ERR_AST_BANNED_SYMBOL", f"Banned symbol import {alias.name}")
+                if node.level and alias.name.split(".")[0] in BANNED_PY_MODULES:
+                    raise GuardViolationError("ERR_AST_BANNED_IMPORT", f"Banned relative import {alias.name}")
         if isinstance(node, ast.Attribute):
             if node.attr in BANNED_DUNDER_ATTRS or node.attr in BANNED_PY_CALLS:
                 raise GuardViolationError("ERR_AST_BANNED_ATTR", f"Banned attribute {node.attr}")

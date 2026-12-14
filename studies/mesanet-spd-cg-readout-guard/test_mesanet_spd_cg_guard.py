@@ -241,6 +241,35 @@ class TestMesaNetSpdCgGuard(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, buf1.getvalue())
 
+    def test_08_boundary_inputs_fail_closed_with_codes(self) -> None:
+        # parse_q accepts canonical form only, so spec values cannot drift.
+        self.assertEqual(guard.parse_q("0/1"), guard.ZERO)
+        for bad_q in ("2/4", "-0/5", "01/2", "0/5", "9" * 5000 + "/1"):
+            self.assertGuardError("ERR_BAD_Q_STR", guard.parse_q, bad_q)
+
+        # parse_strict_json takes str only and codes every malformed shape.
+        self.assertGuardError("ERR_JSON_PARSE", guard.parse_strict_json, b'{"a": 1}')
+        self.assertGuardError("ERR_JSON_PARSE", guard.parse_strict_json, "9" * 5000)
+        self.assertGuardError("ERR_JSON_PARSE", guard.parse_strict_json, "[" * 100000 + "]" * 100000)
+        self.assertGuardError("ERR_FLOAT_JSON", guard.parse_strict_json, '{"a": 1.5}')
+        self.assertGuardError("ERR_DUP_JSON_KEY", guard.parse_strict_json, '{"a": 1, "a": 2}')
+
+        # Canonical bytes hold strict JSON only and parse back unchanged.
+        payload = {"a": [1, True, None, "x"], "b": {"c": -2}}
+        rendered = guard.canonical_json_bytes(payload)
+        self.assertEqual(guard.parse_strict_json(rendered.decode("ascii")), payload)
+        self.assertGuardError("ERR_BAD_CANONICAL_JSON", guard.canonical_json_bytes, {"a": json.loads("NaN")})
+        self.assertGuardError("ERR_BAD_CANONICAL_JSON", guard.canonical_json_bytes, {"a": json.loads("1.5")})
+        self.assertGuardError("ERR_BAD_CANONICAL_JSON", guard.canonical_json_bytes, {"a": (1, 2)})
+        self.assertGuardError("ERR_BAD_CANONICAL_JSON", guard.canonical_json_bytes, {1: "x"})
+        self.assertGuardError("ERR_BAD_CANONICAL_JSON", guard.canonical_json_bytes, {"a": Fraction(1, 2)})
+
+        # The AST checker sees relative imports of banned modules and codes parse failures.
+        self.assertGuardError("ERR_AST_BANNED_IMPORT", guard.check_pure_q_ast, "from . import math\n", "bad.py")
+        self.assertTrue(guard.check_pure_q_ast("from . import fractions\n", "ok.py")["ast_clean"])
+        self.assertGuardError("ERR_AST_PARSE", guard.check_pure_q_ast, "def broken(:\n", "bad.py")
+        self.assertGuardError("ERR_AST_PARSE", guard.check_pure_q_ast, b"x = 1\n", "bad.py")
+
 
 if __name__ == "__main__":
     unittest.main()
