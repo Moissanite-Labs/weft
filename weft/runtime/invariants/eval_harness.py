@@ -51,9 +51,23 @@ SEQ_DELTA_RANGE = 80.0
 RESULTS_PATH = HERE / "eval_results.json"
 
 
+ENCODED_NON_FINITE = {"NaN": math.nan, "Inf": math.inf, "-Inf": -math.inf}
+
+
 def decode(value):
-    """Shared vectors encode non-finite numbers as strings ("NaN", "Inf", "-Inf")."""
-    return float(value) if isinstance(value, str) else value
+    """Shared vectors encode non-finite numbers as strings ("NaN", "Inf", "-Inf").
+
+    Those three strings are the only strings in the format. Any other
+    string, and any value that is not a real number, is an error rather
+    than a number waiting to be parsed.
+    """
+    if isinstance(value, str):
+        if value in ENCODED_NON_FINITE:
+            return ENCODED_NON_FINITE[value]
+        raise ValueError(f"unrecognised encoded number: {value!r}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"expected a number, got {value!r}")
+    return value
 
 
 def encode(value):
@@ -188,14 +202,16 @@ def compare(a, b, path=""):
     """Differences between recomputed and committed results.
 
     Floats may differ in the last digits across machines, so floating-point
-    numbers are compared with a tolerance. Integers, booleans, and encoded
-    non-finite strings ("NaN", "Inf", "-Inf") are compared exactly without
-    conflating bool and int.
+    numbers are compared with a tolerance at that scale. Integers, booleans,
+    and encoded non-finite strings ("NaN", "Inf", "-Inf") are compared
+    exactly. An integer and a float are different values here, as are a
+    boolean and an integer. Only the top level "environment" block is
+    volatile; a nested key of that name is data.
     """
     if isinstance(a, dict) and isinstance(b, dict):
         out = []
         for key in sorted(set(a) | set(b)):
-            if key in VOLATILE:
+            if path == "" and key in VOLATILE:
                 continue
             if key not in a or key not in b:
                 out.append(f"{path}/{key}: present on one side only")
@@ -208,13 +224,34 @@ def compare(a, b, path=""):
         return [d for i, (x, y) in enumerate(zip(a, b)) for d in compare(x, y, f"{path}[{i}]")]
     if type(a) is bool or type(b) is bool:
         return [] if (type(a) is type(b) and a == b) else [f"{path}: {a!r} != {b!r}"]
-    if type(a) is int and type(b) is int:
+    if type(a) is int or type(b) is int:
+        return [] if (type(a) is type(b) and a == b) else [f"{path}: {a!r} != {b!r}"]
+    if not isinstance(a, float) or not isinstance(b, float):
         return [] if a == b else [f"{path}: {a!r} != {b!r}"]
-    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
-        return [] if a == b else [f"{path}: {a!r} != {b!r}"]
-    if math.isclose(a, b, rel_tol=1e-4, abs_tol=1e-5):
+    if math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9):
         return []
     return [f"{path}: {a} != {b}"]
+
+
+def load_table(text: str):
+    """Parse a committed results table as strict JSON.
+
+    Duplicate keys and the non standard literals NaN, Infinity, and
+    -Infinity are errors. The table format encodes non-finite numbers as
+    strings, and a duplicate key would hide the first value.
+    """
+    def no_duplicates(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate key in results table: {key!r}")
+            obj[key] = value
+        return obj
+
+    def no_constants(name):
+        raise ValueError(f"non standard JSON constant in results table: {name}")
+
+    return json.loads(text, object_pairs_hook=no_duplicates, parse_constant=no_constants)
 
 
 def main() -> None:
@@ -223,13 +260,18 @@ def main() -> None:
     parser.add_argument("--table", type=Path, default=RESULTS_PATH, help="Results table path (default: eval_results.json)")
     parser.add_argument("--out", type=Path, default=None, help="Output JSON path (default: --table)")
     args = parser.parse_args()
+    if args.check and args.out is not None:
+        parser.error("--check writes nothing, so --out has no effect with it")
 
     result = run_eval()
 
     if args.check:
         if not args.table.exists():
             sys.exit(f"Baseline file {args.table} not found")
-        committed = json.loads(args.table.read_text(encoding="utf-8"))
+        try:
+            committed = load_table(args.table.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            sys.exit(f"Baseline file {args.table} is not a valid results table: {exc}")
         diffs = compare(json.loads(json.dumps(result)), committed)
         for d in diffs[:50]:
             print(f"DIFF {d}", file=sys.stderr)

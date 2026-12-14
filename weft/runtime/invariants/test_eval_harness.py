@@ -19,6 +19,7 @@ from weft.runtime.invariants.eval_harness import (  # noqa: E402
     compare,
     decode,
     encode,
+    load_table,
     run_eval,
     run_grid,
     run_sequence,
@@ -90,7 +91,7 @@ class TestEvalHarness(unittest.TestCase):
         self.assertEqual(len(compare(True, 1.0, "/flag")), 1)
         self.assertEqual(compare(True, True, "/flag"), [])
         self.assertEqual(len(compare("-Inf", "Inf", "/val")), 1)
-        self.assertEqual(compare(1.0, 1.0 + 1e-6, "/dist"), [])
+        self.assertEqual(compare(1.0, 1.0 + 1e-12, "/dist"), [])
 
     def test_summary_matches_committed_table(self) -> None:
         committed = json.loads(RESULTS_PATH.read_text(encoding="utf-8"))
@@ -119,6 +120,52 @@ class TestEvalHarness(unittest.TestCase):
             self.assertIn('"status": "FAIL"', proc.stdout)
             self.assertIn("DIFF /grid[0]/accepted", proc.stderr)
         self.assertFalse(perturbed.exists())
+
+    def test_compare_skips_only_the_top_level_environment(self) -> None:
+        self.assertEqual(
+            compare({"environment": {"commit": "a"}, "grid": []},
+                    {"environment": {"commit": "b"}, "grid": []}), [])
+        self.assertEqual(len(compare(
+            {"grid": [{"accepted": True}]},
+            {"grid": [{"accepted": True, "environment": {"x": 1}}]})), 1)
+        self.assertEqual(len(compare(
+            {"config": {"environment": "a"}},
+            {"config": {"environment": "b"}})), 1)
+
+    def test_compare_rejects_edited_numbers_and_int_float_swaps(self) -> None:
+        self.assertEqual(len(compare({"remaining_budget": 25.0},
+                                     {"remaining_budget": 25.001})), 1)
+        self.assertEqual(len(compare(1.0, 1.00005)), 1)
+        self.assertEqual(len(compare(1e6, 1e6 + 50)), 1)
+        self.assertEqual(len(compare({"seed": 7}, {"seed": 7.0})), 1)
+        self.assertEqual(len(compare(216, 216.0)), 1)
+        self.assertEqual(len(compare(216, 216.001)), 1)
+
+    def test_decode_accepts_only_the_encoded_forms(self) -> None:
+        self.assertTrue(math.isnan(decode("NaN")))
+        self.assertEqual(decode("Inf"), math.inf)
+        self.assertEqual(decode("-Inf"), -math.inf)
+        self.assertEqual(decode(3), 3)
+        self.assertEqual(decode(1.5), 1.5)
+        for bad in ("nan", "infinity", "-Infinity", " 1.5 ", "1_000",
+                    "1e400", "", True, None, [1]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    decode(bad)
+
+    def test_load_table_rejects_duplicate_keys_and_constants(self) -> None:
+        self.assertEqual(load_table('{"a": 1}'), {"a": 1})
+        for bad in ('{"accepted": false, "accepted": true}',
+                    '{"distance": NaN}', '{"distance": Infinity}',
+                    '{"distance": -Infinity}'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    load_table(bad)
+
+    def test_check_with_out_is_an_argument_error(self) -> None:
+        proc = _run_harness("--check", "--out", "nowhere.json")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("--out", proc.stderr)
 
 
 if __name__ == "__main__":
