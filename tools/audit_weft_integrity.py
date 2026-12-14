@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any, Callable, Dict, List, Optional
 
@@ -66,8 +67,12 @@ def split_markdown_table_row_pipe_safe(line: str) -> List[str]:
     opening run with no matching close is kept as a span to the end of the row,
     so a stray backtick never causes a split inside what may be code.
     """
+    if line.strip() == "":
+        return []
     cells: List[str] = []
     buf: List[str] = []
+    started_with_border = False
+    saw_pipe = False
     i = 0
     n = len(line)
     while i < n:
@@ -87,18 +92,24 @@ def split_markdown_table_row_pipe_safe(line: str) -> List[str]:
             i = close + width
             continue
         if ch == "|":
+            if not saw_pipe and "".join(buf).strip() == "":
+                started_with_border = True
+            saw_pipe = True
             cells.append("".join(buf).strip())
             buf = []
             i += 1
             continue
         buf.append(ch)
         i += 1
-    if buf:
-        cells.append("".join(buf).strip())
-    # Trim leading and trailing empty cells from outer `| ... |` borders
-    if cells and cells[0] == "":
+    # Always append the final segment, even when it is empty. An empty last
+    # cell (`| a |  |`) is a real cell. Only the outer `| ... |` borders go:
+    # one segment at the start when the row opens with a pipe, and one at
+    # the end when nothing but spaces follows the last pipe.
+    ended_with_border = saw_pipe and "".join(buf).strip() == ""
+    cells.append("".join(buf).strip())
+    if started_with_border:
         cells = cells[1:]
-    if cells and cells[-1] == "":
+    if ended_with_border and cells:
         cells = cells[:-1]
     return cells
 
@@ -119,6 +130,17 @@ _RATIONAL_RE = re.compile(r"-?\d+/\d+")
 MAX_PROBE2_MUTATIONS = 512
 
 
+def _is_rational(value: Any) -> bool:
+    """True for a `num/den` string with a non-zero denominator.
+
+    `1/0` is not a rational. Mutating it to `2/0` would let a verifier that
+    only rejects a zero denominator pass as if it checked the witness.
+    """
+    if not isinstance(value, str) or not _RATIONAL_RE.fullmatch(value):
+        return False
+    return int(value.split("/")[1]) != 0
+
+
 def _mutable_leaves(node: Any, path: Path, out: List[Path]) -> None:
     if isinstance(node, dict):
         for k in sorted(node.keys(), key=str):
@@ -128,7 +150,7 @@ def _mutable_leaves(node: Any, path: Path, out: List[Path]) -> None:
             _mutable_leaves(item, path + [idx], out)
     elif isinstance(node, bool) or isinstance(node, int) or isinstance(node, float):
         out.append(path)
-    elif isinstance(node, str) and _RATIONAL_RE.fullmatch(node):
+    elif _is_rational(node):
         out.append(path)
 
 
@@ -159,10 +181,13 @@ def _mutate_leaf(obj: Any, path: Path) -> bool:
     elif isinstance(v, int):
         parent[key] = v + 1
     elif isinstance(v, float):
-        if v != v or v in (float("inf"), float("-inf")):
+        if not math.isfinite(v):
             return False
-        parent[key] = v + 1.0 if abs(v) < 1e15 else v * 2.0
-    elif isinstance(v, str) and _RATIONAL_RE.fullmatch(v):
+        mutated = v + 1.0 if abs(v) < 1e15 else v * 2.0
+        # Doubling a float near the maximum overflows to inf, which no JSON
+        # certificate can carry. Halve instead. The value still changes.
+        parent[key] = mutated if math.isfinite(mutated) else v / 2.0
+    elif _is_rational(v):
         num_s, den_s = v.split("/")
         parent[key] = f"{int(num_s) + 1}/{den_s}"
     else:
@@ -202,7 +227,25 @@ def probe_json_certificate_tamper_in_memory(
     accepted one is reported as `mutated_path`.
 
     Returns {"ok": True, "probes_passed": 2, ...} only if both tiers are rejected.
+    An empty or malformed `verdict_paths` and a non-object certificate return
+    a reason instead of a pass or a raise. An empty list would otherwise run
+    zero probe-2 mutations and still report both probes passed.
     """
+    if not isinstance(cert_obj, dict):
+        return {"ok": False, "reason": "certificate_not_an_object"}
+    if verdict_paths is not None:
+        if isinstance(verdict_paths, (list, tuple)) and len(verdict_paths) == 0:
+            return {"ok": False, "reason": "verdict_paths_empty"}
+        if not isinstance(verdict_paths, (list, tuple)) or any(
+            not isinstance(path, (list, tuple))
+            or len(path) == 0
+            or any(
+                not isinstance(step, (str, int)) or isinstance(step, bool)
+                for step in path
+            )
+            for path in verdict_paths
+        ):
+            return {"ok": False, "reason": "verdict_paths_malformed"}
     if not _accepts(verifier_fn, cert_obj):
         return {"ok": False, "reason": "baseline_certificate_rejected"}
 
