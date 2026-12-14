@@ -44,7 +44,7 @@ def _must_exist(path: str) -> None:
 
 
 def _must_not_exist(path: str) -> None:
-    if os.path.exists(path):
+    if os.path.lexists(path):
         raise AssertionError(f"retired field asset must not be published: {path}")
 
 
@@ -68,14 +68,24 @@ def assert_vendored_files_intact() -> dict:
     if errors:
         raise AssertionError(f"vendored files changed locally: {errors}")
     manifest = json.load(open(os.path.join(SITE, "VENDORED.json"), encoding="utf-8"))
-    widgets = [n for n in os.listdir(WIDGETS_DOC) if n.endswith(".html") and n != "index.html"]
-    if len(widgets) != len(WIDGET_SEEDS):
-        raise AssertionError(f"expected {len(WIDGET_SEEDS)} widgets in site/widgets, found {len(widgets)}")
+    widgets = {
+        n for n in os.listdir(WIDGETS_DOC) if n.lower().endswith(".html") and n.lower() != "index.html"
+    }
+    expected = {f"{seed}.html" for seed in WIDGET_SEEDS}
+    if widgets != expected:
+        raise AssertionError(
+            f"widgets in site/widgets differ from the seed set: "
+            f"missing {sorted(expected - widgets)}, extra {sorted(widgets - expected)}"
+        )
     return {source: data["commit"] for source, data in manifest["sources"].items()}
 
 
 def parse_headers_file(text: str) -> list[tuple[str, dict]]:
-    """Parse Cloudflare `_headers` into [(path pattern, {header: value})]."""
+    """Parse Cloudflare `_headers` into [(path pattern, {header: [values]})].
+
+    Header names are lowercased. Duplicate lines keep every value, because
+    Cloudflare sends each one and the CSP count must see them all.
+    """
     rules: list[tuple[str, dict]] = []
     for raw in text.splitlines():
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -84,8 +94,24 @@ def parse_headers_file(text: str) -> list[tuple[str, dict]]:
             rules.append((raw.strip(), {}))
         elif rules:
             name, _, value = raw.strip().partition(":")
-            rules[-1][1][name.strip()] = value.strip()
+            rules[-1][1].setdefault(name.strip().lower(), []).append(value.strip())
     return rules
+
+
+# Source tokens a first-party page may use. Anything else (a host, a scheme
+# such as https:, a wildcard, a nonce) names somewhere else or loosens the
+# policy, so it fails until a person adds it here on purpose.
+FIRST_PARTY_CSP_SOURCES = frozenset({"'self'", "'none'", "'unsafe-inline'", "data:"})
+EXPORTED_WIDGET_URLS = frozenset(f"/widgets/{seed}.html" for seed in WIDGET_SEEDS)
+
+
+def _parse_csp(value: str) -> list[tuple[str, list[str]]]:
+    directives = []
+    for part in value.split(";"):
+        tokens = part.split()
+        if tokens:
+            directives.append((tokens[0].lower(), tokens[1:]))
+    return directives
 
 
 def _matches(pattern: str, path: str) -> bool:
@@ -102,27 +128,37 @@ def assert_security_headers() -> dict:
     pages = []
     for root, _dirs, files in os.walk(SITE):
         for name in files:
-            if not name.endswith(".html"):
+            if not name.lower().endswith(".html"):
                 continue
             rel = os.path.relpath(os.path.join(root, name), SITE).replace(os.sep, "/")
-            if rel == "index.html":
+            if rel.lower() == "index.html":
                 url = "/"
-            elif rel.endswith("/index.html"):
+            elif rel.lower().endswith("/index.html"):
                 url = "/" + rel[: -len("index.html")]
             else:
                 url = "/" + rel
             pages.append(url)
     problems = []
     for url in sorted(pages):
-        csp = [h["Content-Security-Policy"] for pat, h in rules if _matches(pat, url) and "Content-Security-Policy" in h]
+        csp = [
+            value
+            for pat, h in rules
+            if _matches(pat, url)
+            for value in h.get("content-security-policy", [])
+        ]
         if len(csp) != 1:
             problems.append(f"{url}: {len(csp)} CSP rules (need exactly 1)")
             continue
-        exported_widget = url.startswith("/widgets/0")
-        if not exported_widget and "https://" in csp[0]:
-            problems.append(f"{url}: first-party page allows third-party hosts")
-        if "frame-ancestors" not in csp[0]:
-            problems.append(f"{url}: CSP lacks frame-ancestors")
+        directives = _parse_csp(csp[0])
+        if url not in EXPORTED_WIDGET_URLS:
+            bad = sorted(
+                {token for _name, tokens in directives for token in tokens} - FIRST_PARTY_CSP_SOURCES
+            )
+            if bad:
+                problems.append(f"{url}: first-party CSP uses sources outside the allow-list: {bad}")
+        framing = [tokens for name, tokens in directives if name == "frame-ancestors"]
+        if len(framing) != 1 or not framing[0] or not set(framing[0]) <= {"'none'", "'self'"}:
+            problems.append(f"{url}: CSP frame-ancestors must appear once with 'none' or 'self' only")
     if problems:
         raise AssertionError(f"security header coverage failed: {problems}")
     return {"pages_checked": len(pages)}
@@ -214,12 +250,12 @@ def run_site_selftest() -> dict:
         if not os.path.isfile(os.path.join(tmp_dist, "index.html")):
             raise AssertionError("Staged dist missing index.html")
         for internal in ("corpus", "program", "mission.md", "README.md"):
-            if os.path.exists(os.path.join(tmp_dist, internal)):
+            if os.path.lexists(os.path.join(tmp_dist, internal)):
                 raise AssertionError(f"Staged dist leaked internal path {internal!r} (#19)")
         if not os.path.isfile(os.path.join(tmp_dist, "404.html")):
             raise AssertionError("Staged dist missing 404.html")
         for rel in FORBIDDEN_SITE_FIELD_PATHS:
-            if os.path.exists(os.path.join(tmp_dist, rel)):
+            if os.path.lexists(os.path.join(tmp_dist, rel)):
                 raise AssertionError(f"Staged dist leaked retired field asset {rel!r} (#79)")
 
     ledger_root = os.path.join(ROOT, "weft", "runtime", "ledger")
