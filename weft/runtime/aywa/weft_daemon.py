@@ -11,8 +11,10 @@ wall-clock or thermal proxies (#78).
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import numbers
 import os
 import sys
 import tempfile
@@ -38,28 +40,63 @@ SHM_BRIDGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"
 _DAEMON_START_MONOTONIC = time.monotonic()
 
 
+def _checked_elapsed_seconds(elapsed_seconds: float | None) -> float | None:
+    if elapsed_seconds is None:
+        # Resolved after the harvest, so slot 2 still carries the harvest
+        # interval. An explicit value is checked here, before any work.
+        return None
+    elif isinstance(elapsed_seconds, bool) or not isinstance(elapsed_seconds, numbers.Real):
+        raise ValueError(
+            f"elapsed_seconds ({elapsed_seconds!r}) must be a real number of "
+            f"relative seconds in [0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}]"
+        )
+    else:
+        try:
+            rel_s = float(elapsed_seconds)
+        except OverflowError:
+            raise ValueError(
+                f"elapsed_seconds ({elapsed_seconds!r}) must be finite relative seconds in "
+                f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}]"
+            ) from None
+    if not math.isfinite(rel_s) or rel_s < 0.0 or rel_s > MAX_RELATIVE_CLOCK_SECONDS:
+        raise ValueError(
+            f"elapsed_seconds ({rel_s!r}) must be finite relative seconds in "
+            f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}]"
+        )
+    return rel_s
+
+
 def build_unified_64b_frame(
-    out_dir: str | None = None,
+    out_dir: str | os.PathLike[str] | None = None,
     *,
     live_github: bool = False,
     elapsed_seconds: float | None = None,
 ) -> Dict[str, Any]:
+    # Check every argument before the host probe, the harvest, and any file
+    # write, so a rejected call has no side effects (#296).
+    rel_s = _checked_elapsed_seconds(elapsed_seconds)
+    if not isinstance(live_github, bool):
+        raise ValueError(f"live_github ({live_github!r}) must be True or False")
+    if out_dir is not None:
+        if isinstance(out_dir, bytes) or not isinstance(out_dir, (str, os.PathLike)):
+            raise ValueError(f"out_dir ({out_dir!r}) must be a directory path or None")
+        out_dir = os.fspath(out_dir)
+        if not out_dir:
+            raise ValueError("out_dir must not be empty")
+
     hw = read_host_hardware_metrics()
     moiss = harvest_moissanite_telemetry(out_dir, live=live_github)
 
     floats = list(moiss["uniform_frame_64b_floats"])
     blended_tension = round(0.65 * float(moiss["org_tension"]) + 0.35 * float(hw["cpu_strain"] or 0.0), 4)
     floats[1] = blended_tension
-    rel_s = (
-        max(0.0, time.monotonic() - _DAEMON_START_MONOTONIC)
-        if elapsed_seconds is None
-        else float(elapsed_seconds)
-    )
-    if not math.isfinite(rel_s) or rel_s < 0.0 or rel_s > MAX_RELATIVE_CLOCK_SECONDS:
-        raise ValueError(
-            f"elapsed_seconds ({rel_s!r}) must be finite relative seconds in "
-            f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}]"
-        )
+    if rel_s is None:
+        rel_s = max(0.0, time.monotonic() - _DAEMON_START_MONOTONIC)
+        if rel_s > MAX_RELATIVE_CLOCK_SECONDS:
+            raise ValueError(
+                f"elapsed_seconds ({rel_s!r}) must be finite relative seconds in "
+                f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}]"
+            )
     floats[2] = round(rel_s, 4)
 
     packed = encode_frame_64b_bytes(floats)
@@ -79,10 +116,25 @@ def build_unified_64b_frame(
     }
 
 
-if __name__ == "__main__":
-    if "--self-test" in sys.argv:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build one 64-byte telemetry frame. With no flag, the "
+        "telemetry files are written next to this script."
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Build the frame in a temporary directory and write nothing here.",
+    )
+    args = parser.parse_args(argv)
+    if args.self_test:
         with tempfile.TemporaryDirectory(prefix="weft-daemon-selftest-") as scratch:
             print(json.dumps(build_unified_64b_frame(scratch), indent=2))
     else:
         here = os.path.dirname(os.path.abspath(__file__))
         print(json.dumps(build_unified_64b_frame(here), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
