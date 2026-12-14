@@ -124,12 +124,26 @@ class TestReferenceConstruction(unittest.TestCase):
     def test_add_rejects_unknown_kind_and_bad_label(self):
         R = self.ref
         for kind, label in [(99, 0), ("CON", 0), (True, 0), (1.0, 0),
-                            (R.CON, "x"), (R.CON, -1), (R.CON, True), (R.CON, 1.5)]:
+                            (R.CON, "x"), (R.CON, True), (R.CON, 1.5)]:
             with self.subTest(kind=kind, label=label):
                 net = R.Net()
                 with self.assertRaises(ValueError):
                     net.add(kind, label)
                 self.assertEqual(net.kind, {})
+
+    def test_negative_label_is_a_real_net(self):
+        # The VM aux tag is signed, and from_vm in experiments.py copies it
+        # into the label. Rejecting it changed the E5 fuzz count.
+        R = self.ref
+        net = R.Net()
+        a, b = net.add(R.DUP, -3), net.add(R.DUP, -3)
+        net.link((a, 0), (b, 0))
+        for x in (a, b):
+            for i in (1, 2):
+                e = net.add(R.ERA)
+                net.link((x, i), (e, 0))
+        net.check()
+        self.assertEqual(net.reduce(a, b), "ANNIHILATE")
 
     def test_add_never_reuses_a_live_agent_id(self):
         R = self.ref
