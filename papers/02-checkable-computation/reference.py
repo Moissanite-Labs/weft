@@ -38,8 +38,10 @@ def _is_int(value) -> bool:
 def _check_kind_label(kind, label) -> None:
     if not _is_int(kind) or kind not in ARITY:
         raise ValueError(f"kind must be one of ERA, CON, DUP, SUP, got {kind!r}")
-    if not _is_int(label) or label < 0:
-        raise ValueError(f"label must be a non-negative integer, got {label!r}")
+    # Labels come from the VM aux tag, which is a signed 16-bit value, so a
+    # negative label is a real net. Only the type is checked.
+    if not _is_int(label):
+        raise ValueError(f"label must be an integer, got {label!r}")
 
 
 @dataclass
