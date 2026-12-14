@@ -16,20 +16,68 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
-const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
-
-const url = process.argv[2] || "http://localhost:8765/";
-const outDir = process.argv[3] || "snapshots";
-const noWebGPU = process.argv.includes("--no-webgpu");
-const full = process.argv.includes("--full");
-const fieldOnly = process.argv.includes("--field-only");
-const VIEWPORTS = [
+export const VIEWPORTS = [
   ["desktop", 1440, 900, 1],
   ["phone", 390, 844, 3],
   ["wide", 2560, 1300, 1],
 ];
+
+export const USAGE =
+  "usage: node scripts/snapshot_site.mjs [url] [out-dir] [--no-webgpu] [--full] [--field-only] [--only=desktop|phone|wide]";
+
+const BOOLEAN_FLAGS = new Map([
+  ["--no-webgpu", "noWebGPU"],
+  ["--full", "full"],
+  ["--field-only", "fieldOnly"],
+]);
+
+export function parseArgs(argv) {
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    return { help: true };
+  }
+  const options = { noWebGPU: false, full: false, fieldOnly: false, only: "" };
+  const seen = new Set();
+  const positional = [];
+  for (const arg of argv) {
+    if (BOOLEAN_FLAGS.has(arg)) {
+      if (seen.has(arg)) throw new Error(`duplicate flag: ${arg}`);
+      seen.add(arg);
+      options[BOOLEAN_FLAGS.get(arg)] = true;
+    } else if (arg.startsWith("--only=")) {
+      if (seen.has("--only")) throw new Error("duplicate flag: --only");
+      seen.add("--only");
+      options.only = arg.slice("--only=".length);
+      const names = VIEWPORTS.map((v) => v[0]);
+      if (!names.includes(options.only)) {
+        throw new Error(`--only must be one of ${names.join(", ")}; got "${options.only}"`);
+      }
+    } else if (arg.startsWith("-")) {
+      throw new Error(`unknown flag: ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional.length > 2) {
+    throw new Error(`expected at most url and out-dir; got extra argument "${positional[2]}"`);
+  }
+  const url = positional[0] || "http://localhost:8765/";
+  const outDir = positional[1] || "snapshots";
+  if (/\s/.test(url)) throw new Error(`url must not contain whitespace: "${url}"`);
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`url is not a valid URL: "${url}"`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`url must use http or https: "${url}"`);
+  }
+  if (!outDir || outDir.includes("\0")) throw new Error("out-dir must be a non-empty path");
+  const viewports = VIEWPORTS.filter((v) => !options.only || v[0] === options.only);
+  return { help: false, url, outDir, ...options, viewports };
+}
 
 const HOOK = `(() => {
   if (!window.GPUCanvasContext) return;
@@ -78,29 +126,57 @@ const HOOK = `(() => {
   };
 })();`;
 
-fs.mkdirSync(outDir, { recursive: true });
-const browser = await chromium.launch({ args: noWebGPU ? [] : ["--enable-unsafe-webgpu"] });
-const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
-for (const [name, width, height, dpr] of VIEWPORTS.filter((v) => !only || v[0] === only)) {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
-  const logs = [];
-  page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
-  page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
-  if (noWebGPU) await page.addInitScript(() => { try { delete Navigator.prototype.gpu; } catch (_) {} });
-  else await page.addInitScript(HOOK);
-  await page.goto(url, { waitUntil: "load" });
-  await page.waitForFunction(() => document.documentElement.dataset.renderer, null, { timeout: 60000 });
-  await page.waitForTimeout(1500);
-  if (fieldOnly) await page.addStyleTag({ content: "body > *:not(canvas){visibility:hidden!important}" });
-  const snapped = noWebGPU ? 0 : await page.evaluate(() => (window.__snap ? window.__snap() : 0));
-  const metrics = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-    renderer: document.documentElement.dataset.renderer || "unknown",
-  }));
-  const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
-  await page.screenshot({ path: file, fullPage: full });
-  console.log(JSON.stringify({ name, file, snapped, ...metrics, logs: logs.slice(0, 8) }));
-  await page.close();
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (err) {
+    console.error(`error: ${err.message}`);
+    console.error(USAGE);
+    process.exitCode = 2;
+    return;
+  }
+  if (options.help) {
+    console.log(USAGE);
+    return;
+  }
+  const { url, outDir, noWebGPU, full, fieldOnly, viewports } = options;
+  const require = createRequire(import.meta.url);
+  const { chromium } = require("playwright");
+  fs.mkdirSync(outDir, { recursive: true });
+  const browser = await chromium.launch({ args: noWebGPU ? [] : ["--enable-unsafe-webgpu"] });
+  try {
+    for (const [name, width, height, dpr] of viewports) {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
+      try {
+        const logs = [];
+        page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
+        page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
+        if (noWebGPU) await page.addInitScript(() => { try { delete Navigator.prototype.gpu; } catch (_) {} });
+        else await page.addInitScript(HOOK);
+        await page.goto(url, { waitUntil: "load" });
+        await page.waitForFunction(() => document.documentElement.dataset.renderer, null, { timeout: 60000 });
+        await page.waitForTimeout(1500);
+        if (fieldOnly) await page.addStyleTag({ content: "body > *:not(canvas){visibility:hidden!important}" });
+        const snapped = noWebGPU ? 0 : await page.evaluate(() => (window.__snap ? window.__snap() : 0));
+        const metrics = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+          renderer: document.documentElement.dataset.renderer || "unknown",
+        }));
+        const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
+        await page.screenshot({ path: file, fullPage: full });
+        console.log(JSON.stringify({ name, file, snapped, ...metrics, logs: logs.slice(0, 8) }));
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
 }
-await browser.close();
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.slice(2));
+}
