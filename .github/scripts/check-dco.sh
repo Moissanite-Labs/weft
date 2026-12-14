@@ -16,8 +16,16 @@ DEPENDABOT_EMAIL='49699333+dependabot[bot]@users.noreply.github.com'
 # still fails.
 EVENT_NAME="${EVENT_NAME:-}"
 
+# Read the commit list once, before checking anything. A range git cannot
+# resolve must fail the gate: reading it inside the for list would let a
+# failed rev-list run zero iterations and report success.
+if ! commits=$(git rev-list --no-merges "$BASE..$HEAD"); then
+  echo "::error::Cannot read commit range $BASE..$HEAD."
+  exit 1
+fi
+
 fail=0
-for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+for sha in $commits; do
   author_email=$(git log -1 --format='%ae' "$sha")
   subject=$(git log -1 --format='%s' "$sha")
   if [ "${PR_AUTHOR:-}" = "dependabot[bot]" ] && [ "$author_email" = "$DEPENDABOT_EMAIL" ]; then
@@ -26,7 +34,17 @@ for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
   fi
   ok=0
   while IFS= read -r value; do
-    [[ "$value" == *"<$author_email>" ]] && ok=1
+    # The value must be one name and one address: `Name <address>`, with the
+    # address exactly the author's. A suffix test alone also accepts a value
+    # carrying two addresses, a value with no name, and `<>` for an author
+    # with an empty address.
+    suffix=" <$author_email>"
+    if [ -n "$author_email" ] && [[ "$value" == *"$suffix" ]]; then
+      name="${value%"$suffix"}"
+      if [ -n "$name" ] && [[ "$name" != *"<"* && "$name" != *">"* ]]; then
+        ok=1
+      fi
+    fi
   done < <(git log -1 --format='%(trailers:key=Signed-off-by,valueonly,separator=%x0A)' "$sha")
   if [ "$ok" -ne 1 ]; then
     echo "::error::Commit $sha ($subject) has no Signed-off-by line matching its author <$author_email>."
@@ -35,9 +53,9 @@ for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
 done
 if [ "$fail" -ne 0 ]; then
   if [ "$EVENT_NAME" = "merge_group" ]; then
-    count=$(git rev-list --no-merges "$BASE..$HEAD" | wc -l | tr -d ' ')
+    count=$(printf '%s' "$commits" | grep -c . || true)
     if [ "$count" = "1" ]; then
-      sha=$(git rev-list --no-merges "$BASE..$HEAD")
+      sha="$commits"
       subject=$(git log -1 --format=%s "$sha")
       if [[ "$subject" =~ \(#[0-9]+\)$ ]] && git log -1 --format=%B "$sha" | grep -q "^Signed-off-by:"; then
         echo "merge_group squash build: skipping the synthetic commit $sha; the original commits were verified at pull_request."
