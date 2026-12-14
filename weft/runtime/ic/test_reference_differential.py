@@ -115,5 +115,86 @@ class TestAgainstReference(unittest.TestCase):
         self.assertGreater(steps, 1000)
 
 
+@unittest.skipUnless(REFERENCE.exists(), "Paper 2 reference semantics not present")
+class TestReferenceConstruction(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ref = load_reference()
+
+    def test_add_rejects_unknown_kind_and_bad_label(self):
+        R = self.ref
+        for kind, label in [(99, 0), ("CON", 0), (True, 0), (1.0, 0),
+                            (R.CON, "x"), (R.CON, -1), (R.CON, True), (R.CON, 1.5)]:
+            with self.subTest(kind=kind, label=label):
+                net = R.Net()
+                with self.assertRaises(ValueError):
+                    net.add(kind, label)
+                self.assertEqual(net.kind, {})
+
+    def test_add_never_reuses_a_live_agent_id(self):
+        R = self.ref
+        net = R.Net({0: R.ERA}, {0: 0}, {}, 0)
+        self.assertEqual(net.add(R.CON), 1)
+        self.assertEqual(net.kind[0], R.ERA)
+
+    def test_link_rejects_bad_ports_and_relinking(self):
+        R = self.ref
+        net = R.Net()
+        a, b, c = net.add(R.CON), net.add(R.CON), net.add(R.ERA)
+        net.link((a, 0), (b, 0))
+        for p, q in [((a, 0), (c, 0)), ((c, 0), (b, 0)), ((999, 0), (c, 0)),
+                     ((c, 1), (a, 1)), ((a, 5), (c, 0)), ("x", "y"),
+                     ((a, True), (c, 0)), ([a, 1], (c, 0)), ((a, 1), (a, 1))]:
+            with self.subTest(p=p, q=q):
+                with self.assertRaises(ValueError):
+                    net.link(p, q)
+        self.assertEqual(net.wire, {(a, 0): (b, 0), (b, 0): (a, 0)})
+
+    def test_check_rejects_hand_built_invalid_nets(self):
+        R = self.ref
+        bool_kind = R.Net({0: True, 1: R.ERA}, {0: 0, 1: 0},
+                          {(0, 0): (1, 0), (1, 0): (0, 0), (0, 1): (0, 2), (0, 2): (0, 1)}, 2)
+        missing_label = R.Net({0: R.ERA, 1: R.ERA}, {0: 0},
+                              {(0, 0): (1, 0), (1, 0): (0, 0)}, 2)
+        bad_endpoint = R.Net({0: R.ERA, 1: R.ERA}, {0: 0, 1: 0},
+                             {(0, 0): (1, 1), (1, 0): (0, 0)}, 2)
+        for net in (bool_kind, missing_label, bad_endpoint):
+            with self.assertRaises(ValueError):
+                net.check()
+
+    def test_active_pairs_on_open_net_is_a_clear_error(self):
+        net = self.ref.Net()
+        net.add(self.ref.ERA)
+        with self.assertRaisesRegex(ValueError, "closed net"):
+            net.active_pairs()
+
+    def test_random_closed_net_rejects_bad_arguments(self):
+        R = self.ref
+        cases = [dict(n_agents=True), dict(n_agents=0), dict(n_agents=2.5),
+                 dict(n_agents=4, simple="false"), dict(n_agents=4, labels=0),
+                 dict(n_agents=4, labels=True), dict(n_agents=4, max_tries=0),
+                 dict(n_agents=4, kinds=(), weights=()),
+                 dict(n_agents=4, kinds=(99,), weights=(1,)),
+                 dict(n_agents=4, kinds=(R.CON, R.CON), weights=(1, 1)),
+                 dict(n_agents=4, weights=(1,)),
+                 dict(n_agents=4, weights=(4, 4, -1)),
+                 dict(n_agents=4, weights=(0, 0, 0)),
+                 dict(n_agents=4, weights=(4, 4, float("nan")))]
+        for kwargs in cases:
+            kwargs.setdefault("simple", True)
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    R.random_closed_net(random.Random(1), **kwargs)
+
+    def test_valid_nets_are_unchanged(self):
+        R = self.ref
+        for seed in range(20):
+            net = R.random_closed_net(random.Random(seed), 8, simple=False,
+                                      kinds=(R.CON, R.DUP, R.ERA, R.SUP),
+                                      weights=(4, 4, 2, 1))
+            net.check()
+            self.assertTrue(net.active_pairs())
+
+
 if __name__ == "__main__":
     unittest.main()
