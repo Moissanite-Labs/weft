@@ -24,12 +24,33 @@ export const LOCUS_LAYERS = [
   LAYERS,
 ];
 
+function requireFinite(name, value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${name} must be a finite number`);
+  }
+  return value;
+}
+
+function requireIndex(name, value, length) {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw new TypeError(`${name} must be an integer`);
+  }
+  if (value < 0 || value >= length) {
+    throw new RangeError(`${name} must be in [0, ${length})`);
+  }
+  return value;
+}
+
 export function layerHue(baseHue, layerIndex) {
+  requireFinite("baseHue", baseHue);
+  requireIndex("layerIndex", layerIndex, LAYERS.length);
   return (((baseHue + layerIndex / LAYERS.length) % 1) + 1) % 1;
 }
 
 /** Layout options by region width: smaller label glyphs on phones (1 css px per glyph pixel). */
 export function labelMetrics(regionWidth) {
+  requireFinite("regionWidth", regionWidth);
+  if (regionWidth < 0) throw new RangeError("regionWidth must be at least 0");
   const glyphPx = regionWidth < 600 ? 1 : 1.4;
   const phone = regionWidth < 600;
   return {
@@ -49,25 +70,66 @@ export function labelMetrics(regionWidth) {
  * Returns an ArrayBuffer of MAX_CELLS records.
  */
 export function packCellRecords(layout, repos, dynamic) {
+  if (!layout || typeof layout !== "object" || !Array.isArray(layout.cells)) {
+    throw new TypeError("layout.cells must be an array");
+  }
+  if (!Array.isArray(repos)) throw new TypeError("repos must be an array");
+  if (!dynamic || typeof dynamic !== "object") {
+    throw new TypeError("dynamic must be an object");
+  }
+  for (const key of ["hue", "emphasis", "hover"]) {
+    if (!Array.isArray(dynamic[key])) throw new TypeError(`dynamic.${key} must be an array`);
+  }
+  if (layout.cells.length > MAX_CELLS) {
+    throw new RangeError(`layout.cells holds at most ${MAX_CELLS} cells`);
+  }
+  // Check every record before writing any of them.
+  const seen = new Set();
+  const checked = layout.cells.map((c, i) => {
+    if (!c || typeof c !== "object") throw new TypeError(`layout.cells[${i}] must be an object`);
+    requireFinite(`layout.cells[${i}].x`, c.x);
+    requireFinite(`layout.cells[${i}].y`, c.y);
+    requireFinite(`layout.cells[${i}].half`, c.half);
+    if (c.half <= 0) throw new RangeError(`layout.cells[${i}].half must be above 0`);
+    requireFinite(`layout.cells[${i}].labelW`, c.labelW);
+    if (c.labelW < 0) throw new RangeError(`layout.cells[${i}].labelW must be at least 0`);
+    requireIndex(`layout.cells[${i}].index`, c.index, repos.length);
+    if (seen.has(c.index)) throw new RangeError(`layout.cells[${i}].index repeats index ${c.index}`);
+    seen.add(c.index);
+    const r = repos[c.index];
+    if (!r || typeof r !== "object") throw new TypeError(`repos[${c.index}] must be an object`);
+    if (typeof r.name !== "string") throw new TypeError(`repos[${c.index}].name must be a string`);
+    const layer = LAYERS.indexOf(r.layer);
+    if (layer < 0) throw new RangeError(`repos[${c.index}].layer must be one of ${LAYERS.join(", ")}`);
+    requireFinite(`repos[${c.index}].tension`, r.tension);
+    for (const key of ["prs", "commits"]) {
+      if (typeof r[key] !== "number" || !Number.isInteger(r[key])) {
+        throw new TypeError(`repos[${c.index}].${key} must be an integer`);
+      }
+      if (r[key] < 0) throw new RangeError(`repos[${c.index}].${key} must be at least 0`);
+    }
+    for (const key of ["hue", "emphasis", "hover"]) {
+      requireFinite(`dynamic.${key}[${c.index}]`, dynamic[key][c.index]);
+    }
+    return { c, r, layer, label: packLabel(r.name) };
+  });
   const buf = new ArrayBuffer(MAX_CELLS * CELL_FLOATS * 4);
   const f = new Float32Array(buf);
   const u = new Uint32Array(buf);
-  layout.cells.slice(0, MAX_CELLS).forEach((c, i) => {
-    const r = repos[c.index];
+  checked.forEach(({ c, r, layer, label }, i) => {
     const o = i * CELL_FLOATS;
-    const label = packLabel(r.name);
     f[o + 0] = c.x;
     f[o + 1] = c.y;
     f[o + 2] = c.half;
     f[o + 3] = c.labelW;
     f[o + 4] = dynamic.hue[c.index];
-    f[o + 5] = Number(r.tension) || 0;
-    f[o + 6] = (Number(r.prs) || 0) / Math.max(1, Number(r.commits) || 1);
+    f[o + 5] = r.tension;
+    f[o + 6] = r.prs / Math.max(1, r.commits);
     f[o + 7] = dynamic.emphasis[c.index];
     f[o + 8] = label.length;
-    f[o + 9] = Number(r.commits) || 0;
+    f[o + 9] = r.commits;
     f[o + 10] = dynamic.hover[c.index];
-    f[o + 11] = Math.max(0, LAYERS.indexOf(r.layer));
+    f[o + 11] = layer;
     u.set(label.words, o + 12);
   });
   return buf;
@@ -119,7 +181,7 @@ export class WeftLoomEngine {
   }
 
   setLocusMode(modeIndex) {
-    this.locusMode = Math.max(0, Math.min(5, Number(modeIndex) || 0));
+    this.locusMode = requireIndex("modeIndex", modeIndex, LOCUS_LAYERS.length);
     this.updateEmphasisTargets();
   }
 
@@ -362,7 +424,7 @@ export class WeftLoomEngine {
       rootStyle.setProperty(`--layer-${i}`, `hsl(${Math.round(layerHue(aesthetic.hue, i) * 360)}, 72%, 60%)`);
     }
     this.repositories.forEach((r, i) => {
-      this.dyn.hue[i] = layerHue(aesthetic.hue, Math.max(0, LAYERS.indexOf(r.layer)));
+      this.dyn.hue[i] = layerHue(aesthetic.hue, LAYERS.indexOf(r.layer));
     });
 
     const t = this.reducedMotion ? 12.0 : (performance.now() - this.t0) / 1000;

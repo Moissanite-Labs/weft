@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { layoutCells } from "../../../site/assets/js/cell-layout.js";
-import { LAYERS, LOCUS_LAYERS, labelMetrics, layerHue, packCellRecords } from "./web/assets/js/weft-loom.js";
+import { LAYERS, LOCUS_LAYERS, WeftLoomEngine, labelMetrics, layerHue, packCellRecords } from "./web/assets/js/weft-loom.js";
 
 const wgsl = fs.readFileSync(new URL("./web/assets/shaders/dashboard_layout.wgsl", import.meta.url), "utf8");
 const repos = JSON.parse(
@@ -44,4 +44,67 @@ test("every fixture layer has a hue and every locus maps to known layers", () =>
   const hues = LAYERS.map((_, k) => layerHue(0.95, k));
   assert.ok(hues.every((h) => h >= 0 && h < 1));
   assert.equal(new Set(hues.map((h) => h.toFixed(6))).size, LAYERS.length);
+});
+
+test("layerHue and labelMetrics refuse bad shapes and keep valid wrapping and the phone cut", () => {
+  assert.throws(() => layerHue(NaN, 1), TypeError);
+  assert.throws(() => layerHue("0.5", 1), TypeError);
+  assert.throws(() => layerHue(0, 1.5), TypeError);
+  assert.throws(() => layerHue(0, LAYERS.length), RangeError);
+  assert.throws(() => layerHue(0, -1), RangeError);
+  assert.ok(Math.abs(layerHue(1.95, 0) - 0.95) < 1e-12);
+  assert.throws(() => labelMetrics(NaN), TypeError);
+  assert.throws(() => labelMetrics("500"), TypeError);
+  assert.throws(() => labelMetrics(-1), RangeError);
+  assert.equal(labelMetrics(599).glyphPx, 1);
+  assert.equal(labelMetrics(600).glyphPx, 1.4);
+  assert.equal(labelMetrics(0).glyphPx, 1);
+});
+
+test("packCellRecords refuses records that would pack NaN or wrong values", () => {
+  const cell = (over = {}) => ({ x: 10, y: 10, half: 5, labelW: 20, index: 0, ...over });
+  const repo = (over = {}) => ({ name: "weft", tension: 0.2, prs: 2, commits: 10, layer: "ledger", ...over });
+  const dyn = (over = {}) => ({ hue: [0.5], emphasis: [1], hover: [0], ...over });
+  const pack = (l, r, d) => packCellRecords(l, r, d);
+  assert.throws(() => pack(null, [repo()], dyn()), TypeError);
+  assert.throws(() => pack({ cells: [cell({ x: NaN })] }, [repo()], dyn()), TypeError);
+  assert.throws(() => pack({ cells: [cell({ half: 0 })] }, [repo()], dyn()), RangeError);
+  assert.throws(() => pack({ cells: [cell({ labelW: -1 })] }, [repo()], dyn()), RangeError);
+  assert.throws(() => pack({ cells: [cell({ index: 1 })] }, [repo()], dyn()), RangeError);
+  assert.throws(() => pack({ cells: [cell(), cell()] }, [repo()], dyn()), RangeError);
+  assert.throws(
+    () => pack({ cells: Array.from({ length: 33 }, () => cell()) }, [repo()], dyn()),
+    RangeError,
+  );
+  assert.throws(() => pack({ cells: [cell()] }, [repo({ name: 123 })], dyn()), TypeError);
+  assert.throws(() => pack({ cells: [cell()] }, [repo({ layer: "bogus" })], dyn()), RangeError);
+  assert.throws(() => pack({ cells: [cell()] }, [repo({ tension: "0.9" })], dyn()), TypeError);
+  assert.throws(() => pack({ cells: [cell()] }, [repo({ commits: -10 })], dyn()), RangeError);
+  assert.throws(() => pack({ cells: [cell()] }, [repo({ prs: 1.5 })], dyn()), TypeError);
+  assert.throws(() => pack({ cells: [cell()] }, [repo()], dyn({ hue: [NaN] })), TypeError);
+  assert.throws(
+    () => pack({ cells: [cell()] }, [repo()], { hue: [], emphasis: [], hover: [] }),
+    TypeError,
+  );
+  // Zero commits keeps the current prs value, and an empty layout packs zeros.
+  const f = new Float32Array(pack({ cells: [cell()] }, [repo({ commits: 0, prs: 3 })], dyn()));
+  assert.equal(f[6], 3);
+  assert.equal(f[9], 0);
+  const empty = new Float32Array(pack({ cells: [] }, [], { hue: [], emphasis: [], hover: [] }));
+  assert.ok(empty.every((v) => v === 0));
+});
+
+test("setLocusMode refuses a fractional, string, or out-of-range mode", () => {
+  const eng = Object.create(WeftLoomEngine.prototype);
+  eng.repositories = [{ layer: "ledger" }, { layer: "substrate" }];
+  eng.dyn = { hue: [], emphasis: [], hover: [], emphasisTarget: [] };
+  eng.locusMode = 0;
+  assert.throws(() => eng.setLocusMode(2.5), TypeError);
+  assert.throws(() => eng.setLocusMode("3"), TypeError);
+  assert.throws(() => eng.setLocusMode(NaN), TypeError);
+  assert.throws(() => eng.setLocusMode(6), RangeError);
+  assert.equal(eng.locusMode, 0);
+  eng.setLocusMode(4);
+  assert.equal(eng.locusMode, 4);
+  assert.deepEqual(eng.dyn.emphasisTarget, [1, 0.28]);
 });
