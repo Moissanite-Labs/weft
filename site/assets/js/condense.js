@@ -35,9 +35,17 @@ const ELI5_TIP = "I still don’t get it, please explain wewwy simple";
 // level clamp is the guard the PR 93 review caught missing on the
 // ?condense= path. NaN clamps to the floor, so a bad value can never slip
 // a level outside its range. fnv is the passage-key hash; the Python key
-// check in scripts/check_condensed.py uses the same function.
-export const clamp = (v, a, b) => (Number.isNaN(v) ? a : v < a ? a : v > b ? b : v);
+// check in scripts/check_condensed.py uses the same function. The entry
+// readers below decide which condensed.json entries the page may show.
+export const clamp = (v, a, b) => {
+  if (typeof v !== "number" || typeof a !== "number" || typeof b !== "number" || Number.isNaN(a) || Number.isNaN(b) || !Number.isFinite(a) || !Number.isFinite(b)) {
+    throw new TypeError("clamp needs a number value and finite number bounds");
+  }
+  if (a > b) throw new RangeError("clamp bounds are reversed");
+  return Number.isNaN(v) ? a : v < a ? a : v > b ? b : v;
+};
 export const fnv = (s) => {
+  if (typeof s !== "string") throw new TypeError("fnv needs a string");
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -45,6 +53,29 @@ export const fnv = (s) => {
   }
   return h.toString(16).padStart(8, "0");
 };
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const textList = (v, n) =>
+  Array.isArray(v) && v.length === n && v.every((x) => typeof x === "string" && x.trim()) ? v : null;
+const own = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined);
+// A level read back from storage: an integer in range, or the floor.
+// A fractional or wrapped value has no level name or heading version.
+export const savedLevel = (value, max) =>
+  typeof value === "number" && Number.isFinite(value) ? clamp(Math.trunc(value), 0, max) : 0;
+// The three condensed versions for one passage, or null when the entry
+// is missing or holds anything but non-blank strings.
+export function blockVersions(data, hash) {
+  return textList(own(data?.blocks, hash), 3);
+}
+// A section's heading versions and summary lines, or null when any part
+// is missing. Keys are read by own property, so a section id such as
+// "toString" cannot borrow a summary from Object.prototype.
+export function sectionTexts(data, id) {
+  const heads = textList(own(data?.headings, id), 5);
+  const tldr = own(data?.tldr, id);
+  const eli5 = own(data?.eli5, id);
+  if (!heads || typeof tldr !== "string" || !tldr.trim() || typeof eli5 !== "string" || !eli5.trim()) return null;
+  return { heads, tldr, eli5 };
+}
 const textOf = (el) => el.textContent.replace(/\s+/g, " ").trim();
 const countWords = (html) => {
   const t = document.createElement("template");
@@ -61,7 +92,11 @@ export async function loadCondensed(url = new URL("condensed.json", location.hre
     const r = await fetch(url);
     if (!r.ok) return null;
     const data = await r.json();
-    return data && data.blocks ? data : null;
+    if (!isRecord(data) || !isRecord(data.blocks)) return null;
+    for (const key of ["headings", "tldr", "eli5"]) {
+      if (data[key] !== undefined && !isRecord(data[key])) return null;
+    }
+    return data;
   } catch {
     return null;
   }
@@ -69,13 +104,19 @@ export async function loadCondensed(url = new URL("condensed.json", location.hre
 
 // reading: the handle returned by setupAttention({ motion: false, panel: false }).
 export function setupCondense(data, reading) {
+  if (!isRecord(data) || !isRecord(data.blocks)) {
+    throw new TypeError("setupCondense needs condensed data with a blocks object");
+  }
+  if (!reading || !Array.isArray(reading.blocks)) {
+    throw new TypeError("setupCondense needs a reading handle with a blocks array");
+  }
   /* ---------- What can change ---------- */
   // Passages: four versions each (full, concise, terse, caveman), and their own level.
   const passages = reading.blocks
     .map((el) => {
       const hash = fnv(textOf(el));
-      const v = data.blocks[hash];
-      if (!Array.isArray(v) || v.length !== 3) return null;
+      const v = blockVersions(data, hash);
+      if (!v) return null;
       const html = [el.innerHTML, ...v];
       return { el, hash, html, words: html.map(countWords), shown: 0, lv: 0, timers: [], passage: true };
     })
@@ -88,8 +129,9 @@ export function setupCondense(data, reading) {
     .map((el) => {
       const id = el.id || (el.classList.contains("abstract") ? "abstract" : "");
       const h = el.querySelector(":scope > h2");
-      const heads = data.headings?.[id], tldr = data.tldr?.[id], eli5 = data.eli5?.[id];
-      if (!h || !Array.isArray(heads) || heads.length !== 5 || !tldr || !eli5) return null;
+      const sec = sectionTexts(data, id);
+      if (!h || !sec) return null;
+      const { heads, tldr, eli5 } = sec;
       const sum = document.createElement("p");
       sum.className = "cx-sum";
       sum.innerHTML = tldr;
@@ -124,10 +166,10 @@ export function setupCondense(data, reading) {
   let level = 0;
   try {
     const saved = JSON.parse(store.get(key) ?? "null");
-    if (typeof saved === "number") level = saved;
-    else if (saved) {
-      level = saved.level | 0;
-      passages.forEach((p) => (p.lv = clamp(saved.lv?.[p.hash] | 0, 0, 3)));
+    if (typeof saved === "number") level = savedLevel(saved, top);
+    else if (isRecord(saved)) {
+      level = savedLevel(saved.level, top);
+      passages.forEach((p) => (p.lv = savedLevel(own(saved.lv, p.hash), 3)));
     }
   } catch { /* start fresh */ }
   if (params.has("condense")) {
@@ -389,8 +431,9 @@ export function setupCondense(data, reading) {
           y += (ty - y) * k;
         }
       }
-      x = clamp(x, 8, innerWidth - w - 8);
-      y = clamp(y, headerBottom() + 8, innerHeight - h - 8);
+      const hb = headerBottom();
+      x = clamp(x, 8, Math.max(8, innerWidth - w - 8));
+      y = clamp(y, hb + 8, Math.max(hb + 8, innerHeight - h - 8));
       wrap.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       raf = requestAnimationFrame(frame);
     }
