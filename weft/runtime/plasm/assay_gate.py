@@ -42,10 +42,27 @@ def _require_fraction(name: str, value: object) -> Fraction:
 
 
 def observed_fraction(p: Fraction, r: Fraction, c: Fraction, alpha: Fraction) -> Fraction:
-    """Forward model ``y(p)`` above, for tests and simulations."""
+    """Forward model ``y(p)`` above, for tests and simulations.
+
+    Raises ``TypeError`` for non-Fraction inputs and ``ValueError`` when an
+    input is outside the model: ``p``, ``c``, or ``alpha`` outside
+    ``[0, 1]``, ``r`` below 0, or the undefined corner ``p = 1`` with
+    ``r = 0``, where no positives survive and there are no negatives.
+    """
     for name, v in (("p", p), ("r", r), ("c", c), ("alpha", alpha)):
         _require_fraction(name, v)
-    q = (r * p + c * (1 - p)) / (r * p + (1 - p))
+    if not (_ZERO <= p <= _ONE):
+        raise ValueError("p must lie in [0, 1]")
+    if r < _ZERO:
+        raise ValueError("r must be at least 0")
+    if not (_ZERO <= c <= _ONE):
+        raise ValueError("c must lie in [0, 1]")
+    if not (_ZERO <= alpha <= _ONE):
+        raise ValueError("alpha must lie in [0, 1]")
+    denominator = r * p + (1 - p)
+    if denominator == _ZERO:
+        raise ValueError("p = 1 with r = 0 leaves no items to score")
+    q = (r * p + c * (1 - p)) / denominator
     return (1 - alpha) * q + alpha
 
 

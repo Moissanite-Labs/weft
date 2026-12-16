@@ -40,6 +40,32 @@ class TestAnchoredAssayGate(unittest.TestCase):
         out = anchored_assay_gate(F(0), self.P1, y1, self.P2, y2)
         self.assertNotEqual(out["c"], F(1, 4))
 
+    def test_forward_model_rejects_out_of_model_arguments(self) -> None:
+        bad = (
+            (F(-1, 2), F(2), F(0), F(0)),  # p below 0
+            (F(3, 2), F(2), F(0), F(0)),  # p above 1
+            (F(1, 2), F(-2), F(0), F(0)),  # negative selection
+            (F(1, 2), F(-1), F(0), F(0)),  # denominator zero on main
+            (F(1, 2), F(1), F(2), F(0)),  # c above 1
+            (F(1, 2), F(1), F(-1), F(0)),  # c below 0
+            (F(1, 2), F(1), F(0), F(2)),  # alpha above 1
+            (F(1, 2), F(1), F(0), F(-1)),  # alpha below 0
+            (F(1), F(0), F(0), F(0)),  # no items left to score
+        )
+        for args in bad:
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    observed_fraction(*args)
+
+    def test_forward_model_keeps_defined_endpoints(self) -> None:
+        self.assertEqual(observed_fraction(F(0), F(0), F(1, 4), F(0)), F(1, 4))
+        self.assertEqual(observed_fraction(F(1), F(2), F(0), F(0)), F(1))
+        self.assertEqual(observed_fraction(F(1, 2), F(1), F(1), F(0)), F(1))
+        self.assertEqual(observed_fraction(F(1, 2), F(1), F(0), F(1)), F(1))
+        self.assertEqual(
+            observed_fraction(F(1, 2), F(2), F(1, 4), F(1, 10)), F(31, 40)
+        )
+
     def test_rejects_floats_and_out_of_model_inputs(self) -> None:
         y = observed_fraction(self.P1, F(2), F(0), F(0))
         with self.assertRaises(TypeError):
