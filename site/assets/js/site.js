@@ -5,6 +5,15 @@ import { parseSym2pLine, verifySym2pLine } from "./sym2p-parse.js";
 import { mountSimplexPad } from "./simplex-pad.js";
 import { mixAestheticPresets } from "./aesthetic-mixer.js";
 import { attention } from "./attention.js"; // starts the reading weave on this page too
+import {
+  clamp01,
+  closestFrom,
+  frameStepSeconds,
+  hexToRgb,
+  isFinitePair,
+  radiusValue,
+  runSetups,
+} from "./site-setup.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -23,7 +32,9 @@ function setupTheme() {
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("weft-theme", next); } catch { /* not persisted */ }
     sync();
-    themeListeners.forEach((fn) => fn());
+    themeListeners.forEach((fn) => {
+      try { fn(); } catch (err) { console.error("theme listener failed:", err); }
+    });
   });
   sync();
 }
@@ -33,10 +44,11 @@ function setupMenu() {
   const menu = $(".menu");
   if (!menu) return;
   menu.addEventListener("click", (ev) => {
-    if (ev.target.closest("a")) menu.open = false;
+    if (closestFrom(ev.target, "a")) menu.open = false;
   });
   document.addEventListener("click", (ev) => {
-    if (menu.open && !menu.contains(ev.target)) menu.open = false;
+    const target = typeof Node !== "undefined" && ev.target instanceof Node ? ev.target : null;
+    if (menu.open && target && !menu.contains(target)) menu.open = false;
   });
 }
 
@@ -47,6 +59,7 @@ function setupLoom() {
   const canvas = $("#loom");
   if (!canvas || !canvas.getContext) return;
   const ctx = canvas.getContext("2d");
+  if (!ctx) return;
   let w = 0, h = 0, dpr = 1, spacing = 28, running = false, visible = true, raf = 0;
   let colors = {};
   const pointer = { x: -1e4, y: -1e4, tx: -1e4, ty: -1e4 };
@@ -176,7 +189,6 @@ function setupLoom() {
   const CALM = [214, 236, 234]; // marble teal sheen
   const HOT = [255, 212, 156]; // champagne heat when agitated
   const mix = (a, b, k) => `${Math.round(a[0] + (b[0] - a[0]) * k)}, ${Math.round(a[1] + (b[1] - a[1]) * k)}, ${Math.round(a[2] + (b[2] - a[2]) * k)}`;
-  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
   /* Visitor mood, from how the cursor moves:
        speed  how fast the pointer travels
@@ -188,6 +200,7 @@ function setupLoom() {
   const raw = { speed: 0, turn: 0, jolt: 0 }; // latest readings; they fade while the pointer rests
   const mood = { speed: 0, turn: 0, jolt: 0, idle: 0, heading: 0 };
   const readGesture = (x, y, ts) => {
+    if (!isFinitePair(x, y) || !Number.isFinite(ts)) return;
     if (!gesture.has || ts - gesture.t > 250) {
       Object.assign(gesture, { x, y, t: ts, omega: 0, has: true });
       return;
@@ -219,8 +232,8 @@ function setupLoom() {
   };
   // Derived feelings, 0..1.
   // A restless reader (see attention.js) agitates the loom too.
-  const arousal = () => Math.max(mood.speed, mood.turn * 0.8, mood.jolt, attention.restless);
-  const agitation = () => Math.max(clamp01(mood.jolt * 1.1 + mood.turn * 0.35), attention.restless * 0.9);
+  const arousal = () => Math.max(mood.speed, mood.turn * 0.8, mood.jolt, clamp01(attention.restless));
+  const agitation = () => Math.max(clamp01(mood.jolt * 1.1 + mood.turn * 0.35), clamp01(attention.restless) * 0.9);
   const rest = () => clamp01((mood.idle - 4) / 8);
 
   const center = (k) => k * spacing + spacing / 2;
@@ -268,7 +281,7 @@ function setupLoom() {
 
   // A click drops a stone: a strong ring from that point.
   const drop = (x, y) => {
-    if (!w) return;
+    if (!w || !isFinitePair(x, y)) return;
     launch(x, y, { amp: 1, force: true });
     raw.speed = Math.max(raw.speed, 0.3);
   };
@@ -368,9 +381,10 @@ function setupLoom() {
   }
 
   const frame = (t) => {
+    if (!Number.isFinite(t)) return;
     pointer.x += (pointer.tx - pointer.x) * 0.12;
     pointer.y += (pointer.ty - pointer.y) * 0.12;
-    stepWaves(lastT ? Math.min(0.05, (t - lastT) / 1000) : 0);
+    stepWaves(frameStepSeconds(lastT, t));
     lastT = t;
     draw(t);
     raf = running ? requestAnimationFrame(frame) : 0;
@@ -389,15 +403,19 @@ function setupLoom() {
   };
 
   readColors();
-  new ResizeObserver(resize).observe(canvas);
-  new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting;
-    visible ? start() : stop();
-  }).observe(canvas);
+  if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(canvas);
+  else resize();
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      visible ? start() : stop();
+    }).observe(canvas);
+  }
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   reducedMotion.addEventListener("change", () => (reducedMotion.matches ? (stop(), draw(0)) : start()));
   const hero = canvas.parentElement;
-  hero.addEventListener("pointermove", (ev) => {
+  hero?.addEventListener("pointermove", (ev) => {
+    if (!isFinitePair(ev.clientX, ev.clientY)) return;
     const r = canvas.getBoundingClientRect();
     pointer.tx = ev.clientX - r.left;
     pointer.ty = ev.clientY - r.top;
@@ -405,14 +423,16 @@ function setupLoom() {
     const samples = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [];
     for (const e of samples.length ? samples : [ev]) readGesture(e.clientX - r.left, e.clientY - r.top, e.timeStamp);
   });
-  hero.addEventListener("pointerleave", () => { pointer.tx = pointer.ty = -1e4; gesture.has = false; });
-  hero.addEventListener("pointerdown", (ev) => {
+  hero?.addEventListener("pointerleave", () => { pointer.tx = pointer.ty = -1e4; gesture.has = false; });
+  hero?.addEventListener("pointerdown", (ev) => {
+    if (!isFinitePair(ev.clientX, ev.clientY)) return;
     const r = canvas.getBoundingClientRect();
     drop(ev.clientX - r.left, ev.clientY - r.top);
   });
   // Scrolling stirs the cloth a little.
   let lastScroll = { y: window.scrollY, t: performance.now() };
   window.addEventListener("scroll", () => {
+    if (!Number.isFinite(window.scrollY)) return;
     const now = performance.now(), dt = Math.max(16, now - lastScroll.t) / 1000;
     raw.speed = Math.max(raw.speed, Math.min(0.5, Math.abs(window.scrollY - lastScroll.y) / dt / 4000));
     mood.idle = 0;
@@ -457,7 +477,7 @@ function setupGate() {
   let budget = BUDGET;
 
   const canvas = $("#gateMatrix");
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
   const radiusInput = $("#gateRadius");
   const radiusOut = $("#gateRadiusOut");
   const distEl = $("#gateDist");
@@ -468,17 +488,16 @@ function setupGate() {
   const weakEl = $("#verdictWeak");
   const gateEl = $("#verdictGate");
   const log = $("#gateLog");
-  const radius = () => Number(radiusInput.value);
-
-  const hexToRgb = (hex) => {
-    const m = hex.replace("#", "");
-    const v = m.length === 3 ? m.split("").map((c) => c + c).join("") : m;
-    return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
-  };
+  const required = [canvas, ctx, radiusInput, radiusOut, distEl, distFill, radiusMark,
+    budgetEl, budgetFill, weakEl, gateEl, log];
+  if (required.some((el) => !el)) return;
+  if (!$(".result", weakEl) || !$(".result", gateEl)) return;
+  const radius = () => radiusValue(radiusInput.value, 3);
   const paintMatrix = () => {
     const pos = hexToRgb(cssVar("--gold-flat"));
     const neg = hexToRgb(cssVar("--accent"));
     const mid = hexToRgb(cssVar("--surface"));
+    if (!pos || !neg || !mid) return; // unreadable colour token: leave the matrix as it is
     const img = ctx.createImageData(N, N);
     for (let k = 0; k < SIZE; k++) {
       const d = Math.max(-1, Math.min(1, (weights[k] - baseline[k]) / 1.2));
@@ -555,7 +574,7 @@ function setupGate() {
   };
 
   root.addEventListener("click", (ev) => {
-    const btn = ev.target.closest("[data-gate]");
+    const btn = closestFrom(ev.target, "[data-gate]");
     if (!btn) return;
     if (btn.dataset.gate === "reset") reset();
     else propose(btn.dataset.gate);
@@ -577,6 +596,9 @@ function setupPackets() {
   const badge = $("#packetBadge");
   const msg = $("#packetMsg");
   const fields = $("#packetFields");
+  const tamper = $("#packetTamper");
+  const resetBtn = $("#packetReset");
+  if (!badge || !msg || !fields || !tamper || !resetBtn) return;
   let ticket = 0;
 
   const row = (k, v) => {
@@ -611,11 +633,11 @@ function setupPackets() {
   };
 
   input.addEventListener("input", check);
-  $("#packetTamper").addEventListener("click", () => {
+  tamper.addEventListener("click", () => {
     input.value = input.value.replace(/\(active_nodes (\d+)\)/, (_, n) => `(active_nodes ${Number(n) + 1})`);
     check();
   });
-  $("#packetReset").addEventListener("click", () => {
+  resetBtn.addEventListener("click", () => {
     input.value = original;
     check();
   });
@@ -635,6 +657,7 @@ function setupMixer() {
   const names = Object.keys(presets);
   const preview = $("#preview");
   const readout = $("#mixReadout");
+  if (!preview || !readout) return;
 
   const apply = (w) => {
     const weights = Object.fromEntries(names.map((n, i) => [n, w[i]]));
@@ -662,9 +685,13 @@ function setupMixer() {
 function setupCopy() {
   document.querySelectorAll("[data-copy]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const target = $(btn.dataset.copy);
+      let target = null;
+      try { target = btn.dataset.copy ? $(btn.dataset.copy) : null; } catch { target = null; }
       if (!target) return;
       try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+          throw new Error("clipboard unavailable");
+        }
         await navigator.clipboard.writeText(target.textContent);
         btn.textContent = "Copied";
       } catch {
@@ -675,10 +702,15 @@ function setupCopy() {
   });
 }
 
-setupTheme();
-setupMenu();
-setupLoom();
-setupGate();
-setupPackets();
-setupMixer();
-setupCopy();
+// Each feature starts on its own. A failure is logged by name and
+// the later features still start.
+const { failures } = runSetups([
+  ["theme", setupTheme],
+  ["menu", setupMenu],
+  ["loom", setupLoom],
+  ["gate", setupGate],
+  ["packets", setupPackets],
+  ["mixer", setupMixer],
+  ["copy", setupCopy],
+]);
+for (const failure of failures) console.error(`site setup failed: ${failure.name}: ${failure.message}`);
