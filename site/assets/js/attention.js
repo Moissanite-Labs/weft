@@ -19,16 +19,11 @@
 // motion and this panel for condensing prose (condense.js).
 // For review and tuning: ?attn adds raw numbers to the panel, ?restless=0.7 pins the score.
 
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smooth = (a, b, v) => {
-  const t = clamp01((v - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
+import { attentionOptions, calmTarget, clamp01, countWords, pinnedRestless, readingNeed, smooth } from "./attention-score.js";
 
 // Shared with the hero loom, so the whole page feels the same mood.
 export const attention = { restless: 0, reading: false };
 
-const READ_WPS = 10; // lenient: ~600 words a minute counts as having read a block
 const BLOCKS = "main :is(p, li)";
 // Never read or rippled: the navy heroes, code, math, figures, tables, forms, demos and navigation.
 const NOT_TEXT = ".hero, .paper-hero, pre, code, button, label, form, .demo, figure, table, nav, aside, .crumbs";
@@ -42,22 +37,23 @@ export function holdAttention() {
 
 // Options: motion (default true) moves words, links and waves; panel (default true)
 // shows the reading weave panel. Returns a small handle for pages that build on the score.
-export function setupAttention({ motion = true, panel = true } = {}) {
+export function setupAttention(options) {
   if (started) return null;
-  started = true;
+  const { motion, panel } = attentionOptions(options);
   const params = new URLSearchParams(location.search);
-  const pinned = params.has("restless") ? clamp01(parseFloat(params.get("restless")) || 0) : null;
+  const pinned = pinnedRestless(location.search);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   /* ---------- Reading blocks ---------- */
   const blocks = [...document.querySelectorAll(BLOCKS)]
     .filter((el) => !el.closest(NOT_TEXT) && !el.querySelector("p, li"))
     .map((el, order) => {
-      const words = (el.textContent.match(/\S+/g) || []).length;
-      return { el, order, words, need: Math.max(1.2, words / READ_WPS), dwell: 0, seen: false, read: false, skipped: false, visible: false, spans: null };
+      const words = countWords(el.textContent);
+      return { el, order, words, need: readingNeed(words), dwell: 0, seen: false, read: false, skipped: false, visible: false, spans: null };
     })
     .filter((b) => b.words >= 4);
-  if (blocks.length < 3) return null; // nothing much to read here
+  if (blocks.length < 3) return null; // nothing much to read here; a later call may retry
+  started = true;
   blocks.forEach((b) => b.el.classList.add("attn-block"));
   const byEl = new Map(blocks.map((b) => [b.el, b]));
   const io = new IntersectionObserver((entries) => {
@@ -561,14 +557,14 @@ export function setupAttention({ motion = true, panel = true } = {}) {
     stats,
     // Settle the score (never raise it), e.g. when the visitor undoes what the score has done.
     calm(to = 0) {
-      if (pinned === null) restless = attention.restless = Math.min(restless, clamp01(to));
+      if (pinned === null) restless = attention.restless = calmTarget(restless, to);
     },
     // A block's text changed: re-count its words so the time it needs stays fair.
     recount(el) {
       const b = byEl.get(el);
       if (!b) return;
-      b.words = (el.textContent.match(/\S+/g) || []).length;
-      b.need = Math.max(1.2, b.words / READ_WPS);
+      b.words = countWords(el.textContent);
+      b.need = readingNeed(b.words);
     },
   };
 }
