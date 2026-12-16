@@ -99,11 +99,38 @@ def parse_sym2p_line(line: str) -> dict[str, Any]:
 
 
 def telemetry_payload_from_harvest(data: dict[str, Any]) -> str:
-    metrics = {
-        "active_nodes": int(data.get("active_nodes", 0)),
-        "tension": float(data.get("org_tension", 0.0)),
-        "gini": float(data.get("gini_index", 0.0)),
-    }
+    # Check before converting. int() and float() would truncate a
+    # fractional node count, convert strings and bools, and raise bare
+    # TypeError or OverflowError, so the encoder check on the converted
+    # values never sees the original input. Missing keys used to
+    # default to zero, which encodes an empty or misspelled harvest
+    # as a clean packet. Extra keys stay allowed: a harvest dict
+    # carries source, frame, and packet fields beside these three.
+    # No value range is enforced. The I1 domains stay descriptive.
+    if not isinstance(data, dict):
+        raise ValueError(f"harvest data must be a dict, got {type(data).__name__}")
+    for key in ("active_nodes", "org_tension", "gini_index"):
+        if key not in data:
+            raise ValueError(f"harvest data is missing {key}")
+    nodes = data["active_nodes"]
+    # The frame slot holds the count as a float, so an integral float
+    # such as 19.0 is the same count. A fraction is not.
+    if type(nodes) is float and nodes.is_integer():
+        nodes = int(nodes)
+    if type(nodes) is not int:
+        raise ValueError(f"active_nodes must be a whole number, got {data['active_nodes']!r}")
+    metrics: dict[str, float | int] = {"active_nodes": nodes}
+    for key, name in (("org_tension", "tension"), ("gini_index", "gini")):
+        value = data[key]
+        if type(value) not in (int, float):
+            raise ValueError(f"{key} must be an int or float, got {value!r}")
+        try:
+            finite = math.isfinite(value)
+        except OverflowError:
+            finite = False
+        if not finite:
+            raise ValueError(f"{key} must be finite, got {value!r}")
+        metrics[name] = float(value)
     return encode_sym2p_line(sequence=1, metrics=metrics)
 
 
