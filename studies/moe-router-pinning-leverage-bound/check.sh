@@ -76,14 +76,16 @@ echo "  lake build RC=0; $NTHM universal theorems report [] axioms"
 [ "$NTHM" -ge 28 ]
 
 echo "== Lean: leanchecker --fresh + peak RSS =="
-LEAN_PATH="$LEAN/.lake/build/lib/lean" python3 -I -B - "$LEAN_LOCK" <<'PYEOF'
-import os, resource, shutil, subprocess, sys
-lock_path = sys.argv[1]
-exe = shutil.which("leanchecker") or os.path.expanduser("~/.local/bin/leanchecker")
-cmd = [exe, "--fresh", "MoeRouterPinningCert"]
+python3 -I -B - "$LEAN_LOCK" "$LEAN" <<'PYEOF'
+import resource, shutil, subprocess, sys
+lock_path, lean_dir = sys.argv[1], sys.argv[2]
+# Run through `lake env` from the package directory: the pinned
+# lean-toolchain applies there and Lake supplies LEAN_PATH, so the step does
+# not depend on a default elan toolchain or on the study directory.
+cmd = ["lake", "env", "leanchecker", "--fresh", "MoeRouterPinningCert"]
 if shutil.which("flock"):
     cmd = ["flock", lock_path] + cmd
-p = subprocess.run(cmd, capture_output=True, text=True)
+p = subprocess.run(cmd, capture_output=True, text=True, cwd=lean_dir)
 ru = resource.getrusage(resource.RUSAGE_CHILDREN)
 rss_mib = ru.ru_maxrss / 1024.0
 print("  leanchecker RC=%d peak RSS=%.1f MiB (<250 MiB gate)" % (p.returncode, rss_mib))
