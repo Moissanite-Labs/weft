@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for Codebase C6 (`weft/runtime/telemetry`) covering Issues #13, #15, #16, #31, #78."""
 
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -214,6 +215,74 @@ class TestWeftTelemetry(unittest.TestCase):
         self.assertEqual(pkt["role"], 0x02)
         self.assertEqual(pkt["action_state"], 0x10)
         self.assertAlmostEqual(pkt["metrics"]["tension"], -0.25, places=4)
+
+    def test_frame64_rejects_converted_and_non_finite_values(self) -> None:
+        """Issue #340: pack, encode, and decode check before converting."""
+        base = dict(
+            active_nodes=19.0,
+            org_tension=0.2,
+            system_time=10.0,
+            gini_index=0.2,
+            barycentric={"rounding": 0.18, "density": 0.55, "hue": 0.22, "contrast": 0.12},
+            velocities=[0.1] * 8,
+        )
+        # Valid forms keep working: missing barycentric keys take
+        # defaults, fewer than eight velocities pad with 0.0, and a
+        # descriptive-domain value outside its table range still packs.
+        frame = pack_uniform_frame_64b(**{**base, "barycentric": {}, "velocities": [0.5]})
+        self.assertEqual(frame[4:8], [0.18, 0.55, 0.22, 0.12])
+        self.assertEqual(frame[8:], [0.5] + [0.0] * 7)
+        self.assertEqual(
+            pack_uniform_frame_64b(**{**base, "active_nodes": -5.0})[0], -5.0
+        )
+
+        bad_packs = [
+            {**base, "active_nodes": float("nan")},
+            {**base, "org_tension": float("inf")},
+            {**base, "active_nodes": "19"},
+            {**base, "system_time": "10"},
+            {**base, "active_nodes": True},
+            {**base, "system_time": True},
+            {**base, "gini_index": None},
+            {**base, "barycentric": {"roundng": 0.9}},
+            {**base, "barycentric": {"rounding": float("nan")}},
+            {**base, "barycentric": [0.18, 0.55]},
+            {**base, "velocities": [0.1] * 8 + [999.0]},
+            {**base, "velocities": "12345678"},
+            {**base, "velocities": ["0.5"] * 8},
+            {**base, "velocities": [float("nan")] * 8},
+            {**base, "velocities": None},
+        ]
+        for kwargs in bad_packs:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    pack_uniform_frame_64b(**kwargs)
+
+        for bad in (["1"] * 16, b"\x01" * 16, [True] * 16, None, [0.0] * 15):
+            with self.subTest(encode=bad):
+                with self.assertRaises(ValueError):
+                    encode_frame_64b_bytes(bad)
+
+        nan_blob = struct.pack("<16f", float("nan"), *([0.0] * 15))
+        wall_blob = struct.pack("<16f", 0.0, 0.0, 1762560000.0, *([0.0] * 13))
+        for bad in (nan_blob, wall_blob, "x" * 64, [0] * 64, b"\x00" * 63):
+            with self.subTest(decode=type(bad).__name__):
+                with self.assertRaises(ValueError):
+                    decode_frame_64b_bytes(bad)
+        # A decoded frame always re-encodes to the same bytes.
+        raw = encode_frame_64b_bytes(pack_uniform_frame_64b(**base))
+        self.assertEqual(encode_frame_64b_bytes(decode_frame_64b_bytes(raw)), raw)
+        self.assertEqual(decode_frame_64b_bytes(bytearray(raw)), decode_frame_64b_bytes(raw))
+
+        for bad in ("1", True, None, 10**400):
+            with self.subTest(ulp=bad):
+                with self.assertRaises(ValueError):
+                    float32_ulp_spacing(bad)
+        self.assertEqual(float32_ulp_spacing(float("nan")), float("inf"))
+        self.assertEqual(float32_ulp_spacing(float("inf")), float("inf"))
+        # The largest finite binary32 has a finite spacing: 2**104.
+        self.assertEqual(float32_ulp_spacing(3.4028235e38), float(2**104))
+        self.assertEqual(float32_ulp_spacing(-3.4028235e38), float(2**104))
 
 
 if __name__ == "__main__":
