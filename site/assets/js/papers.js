@@ -4,6 +4,7 @@ import "./site.js";
 import { holdAttention, setupAttention } from "./attention.js";
 import { loadCondensed, setupCondense } from "./condense.js";
 import { hasCondensed } from "./condensed-papers.js";
+import { groupTocLinks } from "./toc-links.js";
 
 // A paper with condensed versions beside it swaps the reading weave's motion
 // for condensing prose; the others keep the reading weave as it is. Only the
@@ -15,12 +16,10 @@ holdAttention();
   if (reading) setupCondense(data, reading);
 });
 
-const links = new Map();
-document.querySelectorAll(".paper-toc a[href^='#']").forEach((a) => {
-  const id = decodeURIComponent(a.getAttribute("href").slice(1));
-  const target = document.getElementById(id);
-  if (target) links.set(target, a);
-});
+const links = groupTocLinks(
+  [...document.querySelectorAll(".paper-toc a[href^='#']")].map((a) => [a.getAttribute("href"), a]),
+  (id) => document.getElementById(id),
+);
 
 if (links.size && "IntersectionObserver" in window) {
   let current = null;
@@ -28,8 +27,8 @@ if (links.size && "IntersectionObserver" in window) {
   const update = () => {
     const first = [...links.keys()].find((el) => visible.has(el));
     if (!first || first === current) return;
-    links.get(current)?.classList.remove("active");
-    links.get(first).classList.add("active");
+    links.get(current)?.forEach((a) => a.classList.remove("active"));
+    links.get(first).forEach((a) => a.classList.add("active"));
     current = first;
   };
   const io = new IntersectionObserver(
