@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
+from numbers import Integral
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -37,7 +38,10 @@ def run_metal_mitotic_loom(
     r_invariant: Optional[float] = None,
     initial_budget: float = 100.0,
 ) -> Dict[str, Any]:
-    if int(dim) != ARENA_DIM:
+    # Check the type before the value. Converting first with int() would
+    # truncate 256.9 to 256 and read "256" as 256, so a caller asking for
+    # a shape that cannot execute would get the fixed arena in silence.
+    if isinstance(dim, bool) or not isinstance(dim, Integral) or int(dim) != ARENA_DIM:
         raise ValueError(
             f"metal loom executes the fixed {ARENA_DIM}x{ARENA_DIM} I4 focal arena; "
             f"dim={dim!r} is not an executable configuration. Resize the arena layout "
