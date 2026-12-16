@@ -25,3 +25,20 @@ test("paperSlug reads paper paths and ignores everything else", () => {
   assert.equal(hasCondensed("/papers/models-as-cells/"), true);
   assert.equal(hasCondensed("/papers/a-future-paper/"), false);
 });
+
+test("paperSlug decodes the slug and refuses non-slugs and non-strings", () => {
+  assert.equal(paperSlug("/papers/models%2Das%2Dcells/"), "models-as-cells");
+  assert.equal(hasCondensed("/papers/models%2Das%2Dcells/"), true);
+  assert.equal(hasCondensed("/papers/%6fverview/index.html"), true);
+  assert.equal(paperSlug("/papers/../"), null);
+  assert.equal(paperSlug("/papers/./"), null);
+  assert.equal(paperSlug("/papers/%2e%2e/"), null);
+  assert.equal(paperSlug("/papers/%zz/"), null);
+  assert.equal(paperSlug("/papers/overview%2fextra/"), null);
+  assert.equal(paperSlug("/papers/overview%5cextra/"), null);
+  assert.equal(hasCondensed("/papers/a-future-paper/"), false);
+  for (const bad of [123, null, undefined, true, {}, ["/papers/overview/"]]) {
+    assert.throws(() => paperSlug(bad), TypeError);
+    assert.throws(() => hasCondensed(bad), TypeError);
+  }
+});
