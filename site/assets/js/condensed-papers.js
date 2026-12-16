@@ -7,8 +7,21 @@ export const CONDENSED_PAPERS = Object.freeze(["overview", "models-as-cells", "c
 
 /** The paper slug for a pathname ending in papers/<slug>/ or papers/<slug>/index.html, else null. */
 export function paperSlug(pathname) {
+  if (typeof pathname !== "string") {
+    throw new TypeError(`pathname must be a string, got ${pathname === null ? "null" : typeof pathname}`);
+  }
   const m = /\/papers\/([^/]+)\/(?:index\.html)?$/.exec(pathname);
-  return m ? m[1] : null;
+  if (!m) return null;
+  let slug;
+  try {
+    slug = decodeURIComponent(m[1]);
+  } catch {
+    return null; // A malformed escape names no paper.
+  }
+  // One segment only: an encoded slash or backslash, a dot segment, or a
+  // control character is not a slug.
+  if (!slug || slug === "." || slug === ".." || /[/\\\u0000-\u001f\u007f]/.test(slug)) return null;
+  return slug;
 }
 
 export function hasCondensed(pathname) {
