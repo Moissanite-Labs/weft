@@ -16,9 +16,11 @@ from __future__ import annotations
 import os
 import unittest
 import uuid
+from unittest import mock
 
 import torch
 
+import weft.runtime.mac.metal_loom as metal_loom_module
 import weft.runtime.plasm.plasm as plasm_module
 from weft.runtime.mac.metal_loom import run_metal_mitotic_loom
 from weft.runtime.plasm import StratifiedAppleSiliconPlasm, run_weft_plasm_cycle
@@ -54,6 +56,17 @@ class TestLoomEffectiveConfig(unittest.TestCase):
     def test_loom_rejects_non_executable_dim(self) -> None:
         with self.assertRaises(ValueError):
             run_metal_mitotic_loom(dim=512, generations=1)
+
+    def test_loom_rejects_dim_that_is_not_the_whole_arena(self) -> None:
+        # int(dim) used to run before the comparison, so each of these
+        # either executed as 256 or raised a bare conversion error that
+        # never named the arena rule.
+        for dim in (256.9, 256.1, 256.0, "256", " 256 ", None, float("nan"), float("inf"), True):
+            with self.subTest(dim=dim):
+                with mock.patch.object(metal_loom_module, "run_weft_plasm_cycle") as cycle:
+                    with self.assertRaises(ValueError):
+                        run_metal_mitotic_loom(dim=dim, generations=1)
+                    cycle.assert_not_called()
 
     def test_default_budget_matches_cycle_default_100(self) -> None:
         report = run_metal_mitotic_loom(dim=256, generations=1)
