@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import numbers
 from numbers import Integral
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
@@ -30,6 +31,21 @@ ROYALTY_UPSTREAM_BPS: int = 1500
 ROYALTY_WEAVER_BPS: int = 8500
 
 VECTORS_PATH = Path(__file__).resolve().parent / "vectors.json"
+
+
+def _checked_real(value: Any) -> Optional[float]:
+    """Return value as a float, or None if it is not a real number.
+
+    Bool is excluded: True is not a budget of 1.0. A real value too large
+    for float comes back as a signed infinity, so the finite checks below
+    reject it instead of raising OverflowError.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
 
 
 def _flatten_floats(arr: Any) -> Iterable[float]:
@@ -139,9 +155,11 @@ def verify_weight_update_safety_ex(
     cost therefore cannot mint budget, and a rejected call cannot drive the
     budget negative.
     """
-    b_val = float(current_budget)
-    c_val = float(step_cost)
-    r_val = float(r_invariant)
+    b_val = _checked_real(current_budget)
+    c_val = _checked_real(step_cost)
+    r_val = _checked_real(r_invariant)
+    if b_val is None or c_val is None or r_val is None:
+        return False, float("inf"), b_val if b_val is not None else float("nan"), "non_finite_parameters"
 
     if not (math.isfinite(b_val) and math.isfinite(c_val) and math.isfinite(r_val)):
         return False, float("inf"), b_val, "non_finite_parameters"
@@ -222,13 +240,15 @@ def verify_weight_update_safety(
         _frobenius_norm(candidate_weights) - _frobenius_norm(current_weights)
     )
 
-    if not math.isfinite(remaining_budget):
+    budget_val = _checked_real(remaining_budget)
+    if budget_val is None or not math.isfinite(budget_val):
         return {
             "accepted": False,
             "reason": "remaining_budget_not_finite",
             "compared_sizes": compared_sizes,
-            "remaining_budget": remaining_budget,
+            "remaining_budget": budget_val if budget_val is not None else float("nan"),
         }
+    remaining_budget = budget_val
     if remaining_budget <= 0:
         return {
             "accepted": False,
@@ -236,7 +256,8 @@ def verify_weight_update_safety(
             "compared_sizes": compared_sizes,
             "remaining_budget": remaining_budget,
         }
-    if not math.isfinite(update_cost) or update_cost <= 0:
+    cost_val = _checked_real(update_cost)
+    if cost_val is None or not math.isfinite(cost_val) or cost_val <= 0:
         return {
             "accepted": False,
             "reason": "update_cost_not_finite",
@@ -249,7 +270,7 @@ def verify_weight_update_safety(
         candidate_weights,
         max_baseline_distance,
         remaining_budget,
-        update_cost,
+        cost_val,
     )
     if reason == "non_finite_weights":
         return {
@@ -291,9 +312,25 @@ def verify_tension_bound(
     homeostatic_max: float = HOMEOSTATIC_TENSION_MAX,
 ) -> Dict[str, Any]:
     """Check whether organizational/cellular tension is within the invariant bound."""
-    t_val = float(tension)
-    m_val = float(max_tension)
-    if not (math.isfinite(t_val) and math.isfinite(m_val)) or t_val < 0.0:
+    t_checked = _checked_real(tension)
+    m_checked = _checked_real(max_tension)
+    lo_checked = _checked_real(homeostatic_min)
+    hi_checked = _checked_real(homeostatic_max)
+    t_val = t_checked if t_checked is not None else float("nan")
+    m_val = m_checked if m_checked is not None else float("nan")
+    if (
+        t_checked is None
+        or m_checked is None
+        or lo_checked is None
+        or hi_checked is None
+        or not (
+            math.isfinite(t_val)
+            and math.isfinite(m_val)
+            and math.isfinite(lo_checked)
+            and math.isfinite(hi_checked)
+        )
+        or t_val < 0.0
+    ):
         return {
             "accepted": False,
             "homeostatic": False,
@@ -303,7 +340,7 @@ def verify_tension_bound(
             "reason": "negative_or_non_finite_tension",
         }
     accepted = t_val <= m_val
-    homeostatic = homeostatic_min <= t_val <= homeostatic_max
+    homeostatic = lo_checked <= t_val <= hi_checked
     return {
         "accepted": accepted,
         "homeostatic": homeostatic,
