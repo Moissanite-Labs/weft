@@ -125,6 +125,7 @@ class CleanPortNet:
 
     def open_boundary_ports(self) -> List[Port]:
         """Return sorted list of all open (unwired) valid ports across live nodes."""
+        validate_net_invariants(self)
         out: List[Port] = []
         for slot in sorted(self.nodes):
             arity = TAG_ARITY[self.nodes[slot].tag]
@@ -134,6 +135,7 @@ class CleanPortNet:
         return out
 
     def active_pairs(self) -> List[Tuple[int, int]]:
+        validate_net_invariants(self)
         pairs: List[Tuple[int, int]] = []
         for slot in sorted(self.nodes):
             peer = self.wires.get((slot, 0))
@@ -142,6 +144,10 @@ class CleanPortNet:
         return pairs
 
     def allocate_lowest_slots(self, count: int) -> List[int]:
+        if not _is_strict_int(count) or count < 0:
+            raise ValueError("count must be a non-negative strict int")
+        if count == 0:
+            return []
         slots: List[int] = []
         for idx in range(self.capacity):
             if idx not in self.nodes:
@@ -165,8 +171,12 @@ def decode_peer_byte(byte_val: int) -> Tuple[int, int, int]:
 
 
 def encode_peer_byte(peers: Tuple[int, int, int]) -> int:
+    if not isinstance(peers, (list, tuple)) or len(peers) != 3:
+        raise ValueError("peer ports must be a list or tuple of three values")
     out = 0
     for i, p in enumerate(peers):
+        if not _is_strict_int(p) or p < -1 or p > 2:
+            raise ValueError("peer port must be a strict int in -1..2")
         code = OPEN_PEER_CODE if p == -1 else p
         out |= code << (2 * i)
     return out
@@ -174,14 +184,30 @@ def encode_peer_byte(peers: Tuple[int, int, int]) -> int:
 
 def validate_net_invariants(net: CleanPortNet) -> None:
     """Exhaustively check tag validity, slot bounds, arity bounds, reciprocity, and non-self-port wiring."""
+    if not isinstance(net, CleanPortNet):
+        raise ValueError("net must be a CleanPortNet")
+    if not _is_strict_int(net.capacity) or net.capacity < 0 or net.capacity > 0xFFFFFFFF:
+        raise ValueError("capacity must be uint32 int")
+    if not isinstance(net.nodes, dict) or not isinstance(net.wires, dict):
+        raise ValueError("nodes and wires must be dicts")
     for slot, node in net.nodes.items():
         if not _is_strict_int(slot) or slot < 0 or slot >= net.capacity:
             raise ValueError(f"node slot {slot} out of arena bounds")
-        if node.tag not in TAG_ARITY:
+        if not isinstance(node, CleanNode):
+            raise ValueError(f"node {slot} must be a CleanNode")
+        if not _is_strict_int(node.tag) or node.tag not in TAG_ARITY:
             raise ValueError(f"unknown combinator tag {node.tag}")
         if not _is_strict_int(node.aux_tag) or node.aux_tag < -32768 or node.aux_tag > 32767:
             raise ValueError(f"aux_tag {node.aux_tag} outside int16")
     for src, dst in net.wires.items():
+        for endpoint in (src, dst):
+            if (
+                not isinstance(endpoint, tuple)
+                or len(endpoint) != 2
+                or not _is_strict_int(endpoint[0])
+                or not _is_strict_int(endpoint[1])
+            ):
+                raise ValueError(f"wire endpoint {endpoint!r} must be a (slot, port) pair of strict ints")
         s_node, s_port = src
         d_node, d_port = dst
         if s_node not in net.nodes or d_node not in net.nodes:
@@ -404,8 +430,13 @@ def step_clean_net(
     Execute ONE verified Lafont / Weft active-pair interaction on `net`, returning the
     canonical op label and exact open-boundary-port conservation delta.
     """
+    if type(allow_legacy_float_valve) is not bool or type(reject_asymmetric_vlv_pair) is not bool:
+        raise ValueError("valve flags must be bool")
     if not (_is_strict_int(a) and _is_strict_int(b)):
         raise ValueError("active pair slots (a, b) must be strict ints")
+    if a == b:
+        raise ValueError("active pair slots (a, b) must differ")
+    validate_net_invariants(net)
     if net.wires.get((a, 0)) != (b, 0):
         raise ValueError(f"({a}, {b}) is not a principal-port active pair")
 
@@ -504,12 +535,50 @@ def step_clean_net(
     }
 
 
+def _check_json_shape(value: Any, path: str = "steps") -> None:
+    if value is None or type(value) is bool or type(value) is int or type(value) is str:
+        return
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError(f"{path} must be finite to hash")
+        return
+    if type(value) is list:
+        for i, item in enumerate(value):
+            _check_json_shape(item, f"{path}[{i}]")
+        return
+    if type(value) is dict:
+        for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError(f"{path} keys must be strings to hash")
+            _check_json_shape(item, f"{path}.{key}")
+        return
+    raise ValueError(f"{path} has a {type(value).__name__} value, which is not JSON")
+
+
+def _canonical_valve_value(value: Any) -> Any:
+    # Fraction tension and budget are exact inputs to the valve. Hash an
+    # integer Fraction as the int, and any other Fraction as "num/den", so
+    # Fraction(85, 1) and 85 give the same commitment and Fraction(3, 2)
+    # hashes at all. Int and float values pass through unchanged.
+    if type(value) is Fraction:
+        if value.denominator == 1:
+            return value.numerator
+        return f"{value.numerator}/{value.denominator}"
+    return value
+
+
 def compute_exec_commitment_sha256(
     initial_bcp: bytes,
     canonical_steps: Sequence[Mapping[str, Any]],
     final_bcp: bytes,
 ) -> str:
-    step_json = json.dumps(list(canonical_steps), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if not isinstance(initial_bcp, (bytes, bytearray)) or not isinstance(final_bcp, (bytes, bytearray)):
+        raise ValueError("initial and final BCP packets must be bytes")
+    if not isinstance(canonical_steps, (list, tuple)):
+        raise ValueError("canonical steps must be a list or tuple")
+    steps_list = [dict(step) if isinstance(step, Mapping) else step for step in canonical_steps]
+    _check_json_shape(steps_list)
+    step_json = json.dumps(steps_list, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     h = hashlib.sha256()
     h.update(EXEC_DOMAIN)
     h.update(initial_bcp)
@@ -539,6 +608,8 @@ def verify_trace_clean_room(
       3. Verifies exact byte-for-byte final BCP match, rolling FNV-1a trajectory digest,
          and (if `expected_record` is supplied) ALL record metadata fields + SHA-256 digests!
     """
+    if type(allow_legacy_float_valve) is not bool or type(reject_asymmetric_vlv_pair) is not bool:
+        raise ValueError("valve flags must be bool")
     if not isinstance(steps, (list, tuple)):
         raise ValueError("steps must be a sequence")
 
@@ -581,8 +652,8 @@ def verify_trace_clean_room(
                 "b": b,
                 "step": idx,
                 "op": step_res["op"],
-                "tension": step["tension"],
-                "metabolic_budget": step["metabolic_budget"],
+                "tension": _canonical_valve_value(step["tension"]),
+                "metabolic_budget": _canonical_valve_value(step["metabolic_budget"]),
             }
         else:
             step_res = step_clean_net(net, a, b)
