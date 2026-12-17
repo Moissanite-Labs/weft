@@ -45,12 +45,22 @@ export function parseSym2pLine(line) {
     if (!Number.isFinite(value)) {
       throw new Error(`SYM-2P metric ${name} must be finite`);
     }
-    metrics[name] = value;
+    // defineProperty, not assignment: "__proto__" is a valid metric name in
+    // the Python codec, and assignment would set the prototype and drop it.
+    Object.defineProperty(metrics, name, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return { role, actionState, sequence, metrics };
 }
 
 export async function digestSha256Hex(text) {
+  if (typeof text !== "string") {
+    throw new TypeError(`digestSha256Hex expects a string, got ${typeof text}`);
+  }
   const data = new TextEncoder().encode(text);
   const hash = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
