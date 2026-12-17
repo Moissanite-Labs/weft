@@ -38,6 +38,18 @@ NOT_TEXT_TAGS = {"pre", "code", "button", "label", "form", "figure",
                  "table", "nav", "aside"}
 NOT_TEXT_CLASSES = {"hero", "paper-hero", "demo", "crumbs"}
 
+# The whitespace JavaScript \s matches, which is what condense.js
+# collapses with. Python \s differs both ways: it splits on \x1c-\x1f
+# and \x85, and it does not split on \ufeff.
+JS_WHITESPACE = re.compile(
+    "[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029"
+    "\\u202f\\u205f\\u3000\\ufeff]+"
+)
+
+# Top-level keys a condensed.json may carry. Anything else is a typo
+# for one of these, and the browser would ignore the group it meant.
+KNOWN_KEYS = {"version", "levels", "blocks", "headings", "tldr", "eli5"}
+
 
 def fnv(text):
     """FNV-1a 32-bit, over UTF-16 code units like JS charCodeAt."""
@@ -54,7 +66,11 @@ class Node:
 
     def __init__(self, tag, attrs, parent):
         self.tag = tag
-        self.attrs = dict(attrs)
+        # The browser keeps the first of a duplicated attribute and
+        # reads a bare attribute (class with no value) as empty.
+        self.attrs = {}
+        for name, value in attrs:
+            self.attrs.setdefault(name, value or "")
         self.parent = parent
         self.children = []
         # Ordered mix of raw text strings and child Nodes, in document
@@ -69,12 +85,29 @@ class Node:
     def text_content(self):
         out = []
         for part in self.content:
-            out.append(part if isinstance(part, str) else part.text_content())
+            if isinstance(part, str):
+                out.append(part)
+            elif part.tag != "template":
+                # Template content lives in a separate fragment in the
+                # browser; textContent does not reach it.
+                out.append(part.text_content())
         return "".join(out)
 
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
         "link", "meta", "param", "source", "track", "wbr"}
+
+
+# Start tags that close an open <p> in the browser, so the paragraph
+# and the block after it are siblings, not nested.
+P_CLOSERS = {"address", "article", "aside", "blockquote", "details",
+             "div", "dl", "fieldset", "figcaption", "figure", "footer",
+             "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+             "hgroup", "hr", "main", "menu", "nav", "ol", "p", "pre",
+             "search", "section", "table", "ul"}
+# Elements that bound the search for an open <p> or <li> to close.
+P_SCOPE_STOPS = {"button", "caption", "object", "td", "th"}
+LI_SCOPE_STOPS = {"menu", "ol", "ul"}
 
 
 class TreeParser(HTMLParser):
@@ -83,7 +116,25 @@ class TreeParser(HTMLParser):
         self.root = Node("root", [], None)
         self.current = self.root
 
+    def _close_implied(self, tag):
+        """Pop an open element this start tag closes in the browser."""
+        if tag in P_CLOSERS:
+            targets, stops = {"p"}, P_SCOPE_STOPS
+        elif tag == "li":
+            targets, stops = {"li"}, LI_SCOPE_STOPS
+        elif tag in ("dt", "dd"):
+            targets, stops = {"dt", "dd"}, {"dl"}
+        else:
+            return
+        node = self.current
+        while node is not None and node.tag not in stops:
+            if node.tag in targets:
+                self.current = node.parent
+                return
+            node = node.parent
+
     def handle_starttag(self, tag, attrs):
+        self._close_implied(tag)
         node = Node(tag, attrs, self.current)
         self.current.children.append(node)
         self.current.content.append(node)
@@ -91,9 +142,15 @@ class TreeParser(HTMLParser):
             self.current = node
 
     def handle_startendtag(self, tag, attrs):
-        node = Node(tag, attrs, self.current)
-        self.current.children.append(node)
-        self.current.content.append(node)
+        # The browser ignores the slash on a non-void element, so
+        # <p/> opens a paragraph. Void elements stay leaves.
+        if tag in VOID:
+            self._close_implied(tag)
+            node = Node(tag, attrs, self.current)
+            self.current.children.append(node)
+            self.current.content.append(node)
+        else:
+            self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag):
         node = self.current
@@ -108,6 +165,9 @@ class TreeParser(HTMLParser):
 
 def walk(node):
     yield node
+    if node.tag == "template":
+        # querySelectorAll does not reach template content.
+        return
     for child in node.children:
         yield from walk(child)
 
@@ -136,19 +196,25 @@ def passage_keys(root):
     """Return (keys, block count) computed from the parsed page."""
     mains = [n for n in walk(root) if n.tag == "main"]
     if not mains:
-        raise SystemExit("no <main> in the page")
+        raise ValueError("no <main> in the page")
     keys = {}
     blocks = 0
-    for el in walk(mains[0]):
-        if el.tag not in ("p", "li"):
-            continue
-        if inside_not_text(el) or has_nested_block(el):
-            continue
-        text = re.sub(r"\s+", " ", el.text_content()).strip()
-        if len(text.split()) < 4:
-            continue
-        blocks += 1
-        keys[fnv(text)] = text[:60]
+    seen = set()
+    for main in mains:
+        # `main :is(p, li)` matches under every main, once each even
+        # when one main nests inside another.
+        for el in walk(main):
+            if el.tag not in ("p", "li") or id(el) in seen:
+                continue
+            seen.add(id(el))
+            if inside_not_text(el) or has_nested_block(el):
+                continue
+            text = JS_WHITESPACE.sub(" ", el.text_content()).strip(" ")
+            words = text.split(" ") if text else []
+            if len(words) < 4:
+                continue
+            blocks += 1
+            keys[fnv(text)] = text[:60]
     return keys, blocks
 
 
@@ -195,17 +261,70 @@ def _blank_or_non_text(values):
     return any(not isinstance(v, str) or not v.strip() for v in values)
 
 
+def _load_data(data_path, errors):
+    """Read condensed.json, recording duplicate keys as errors.
+
+    json.loads keeps the last of a duplicated key and drops the rest
+    without a word, so an entry can vanish from the check while it
+    stays in the file a reader edits.
+    """
+    duplicates = []
+
+    def pairs_hook(pairs):
+        seen = set()
+        for key, _ in pairs:
+            if key in seen and key not in duplicates:
+                duplicates.append(key)
+            seen.add(key)
+        return dict(pairs)
+
+    data = json.loads(Path(data_path).read_text(encoding="utf-8"),
+                      object_pairs_hook=pairs_hook)
+    for key in duplicates:
+        errors.append(f"duplicate key {key!r} in condensed data")
+    return data
+
+
 def check_one(page, data_path):
-    data = json.loads(Path(data_path).read_text(encoding="utf-8"))
-    root = parse_page(page)
-    page_keys, n_blocks = passage_keys(root)
+    errors = []
+    try:
+        data = _load_data(data_path, errors)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"FAIL: {data_path}: cannot read condensed data ({exc})")
+        return False
+    try:
+        root = parse_page(page)
+        page_keys, n_blocks = passage_keys(root)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        print(f"FAIL: {page}: cannot read page ({exc})")
+        return False
     page_sections = section_ids(root)
     foldable = set(foldable_section_ids(root))
 
-    errors = []
     if not isinstance(data, dict):
         errors.append("condensed data is not an object")
         data = {}
+    for key in sorted(set(data) - KNOWN_KEYS):
+        errors.append(
+            f"unknown top-level key {key!r}: the browser ignores it, "
+            "so a group under that name never shows"
+        )
+    # The shape checks below are the version 1, four-level format:
+    # three condensed versions beside the full text, named in levels.
+    if "version" in data and (
+        not isinstance(data["version"], int)
+        or isinstance(data["version"], bool)
+        or data["version"] != 1
+    ):
+        errors.append(f"version is {data['version']!r}, want 1")
+    if "levels" in data and (
+        not isinstance(data["levels"], list)
+        or len(data["levels"]) != 4
+        or _blank_or_non_text(data["levels"])
+    ):
+        errors.append(
+            f"levels is {data['levels']!r}, want 4 level names"
+        )
     blocks = _group(data, "blocks", errors)
     groups = {group: _group(data, group, errors)
               for group in ("headings", "tldr", "eli5")}
