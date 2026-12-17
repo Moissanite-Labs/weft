@@ -41,6 +41,82 @@ function requireIndex(name, value, length) {
   return value;
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function checkCount(name, value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw new TypeError(`${name} must be an integer`);
+  }
+  if (value < 0) throw new RangeError(`${name} must be at least 0`);
+  return value;
+}
+
+// The seed fields and the packet metrics share one shape: a node count and
+// two finite readings. Check each present field, assign none of them yet.
+function checkedReadings(owner, fields) {
+  const checked = {};
+  for (const [key, name] of fields) {
+    const value = owner[key];
+    if (value === undefined) continue;
+    checked[key] = key === "active_nodes" ? checkCount(name, value) : requireFinite(name, value);
+  }
+  return checked;
+}
+
+function checkedRepository(repo, index) {
+  const at = `repositories[${index}]`;
+  if (!isRecord(repo)) throw new TypeError(`${at} must be an object`);
+  if (typeof repo.name !== "string") throw new TypeError(`${at}.name must be a string`);
+  if (!LAYERS.includes(repo.layer)) {
+    throw new RangeError(`${at}.layer must be one of ${LAYERS.join(", ")}`);
+  }
+  requireFinite(`${at}.tension`, repo.tension);
+  checkCount(`${at}.prs`, repo.prs);
+  checkCount(`${at}.commits`, repo.commits);
+  return repo;
+}
+
+// Returns the fields to apply, or null when any present field is malformed.
+// Nothing is assigned here, so a bad seed leaves the current state as it is.
+function checkedSeed(data) {
+  try {
+    if (!isRecord(data)) return null;
+    const seed = checkedReadings(data, [
+      ["active_nodes", "active_nodes"],
+      ["org_tension", "org_tension"],
+      ["gini_index", "gini_index"],
+    ]);
+    if (data.source !== undefined) {
+      if (typeof data.source !== "string" || data.source === "") return null;
+      seed.source = data.source;
+    }
+    if (data.repositories !== undefined) {
+      if (!Array.isArray(data.repositories)) return null;
+      seed.repositories = data.repositories.slice(0, MAX_CELLS).map(checkedRepository);
+    }
+    return seed;
+  } catch {
+    return null;
+  }
+}
+
+// A parsed packet already carries finite metrics and a four-digit sequence.
+// The worker message path does not, so check before assigning anything.
+function checkedPacket(parsed) {
+  if (!isRecord(parsed)) throw new TypeError("packet must be an object");
+  if (!isRecord(parsed.metrics)) throw new TypeError("packet.metrics must be an object");
+  const sequence = checkCount("packet.sequence", parsed.sequence);
+  if (sequence > 9999) throw new RangeError("packet.sequence must fit four decimal digits (0-9999)");
+  const metrics = checkedReadings(parsed.metrics, [
+    ["active_nodes", "metrics.active_nodes"],
+    ["tension", "metrics.tension"],
+    ["gini", "metrics.gini"],
+  ]);
+  return { sequence, metrics };
+}
+
 export function layerHue(baseHue, layerIndex) {
   requireFinite("baseHue", baseHue);
   requireIndex("layerIndex", layerIndex, LAYERS.length);
@@ -245,14 +321,15 @@ export class WeftLoomEngine {
     try {
       const res = await fetch("./data/moissanite_telemetry.json");
       if (!res.ok) return;
-      const data = await res.json();
-      if (data.source) this.state.source = data.source;
-      if (data.active_nodes != null) this.state.active_nodes = data.active_nodes;
-      if (data.org_tension != null) this.state.org_tension = data.org_tension;
-      if (data.gini_index != null) this.state.gini_index = data.gini_index;
-      if (Array.isArray(data.repositories)) {
-        this.repositories = data.repositories.slice(0, MAX_CELLS);
-        this.state.velocities = data.repositories.slice(0, 8).map((r) => Number(r.commits || 10) / 50.0);
+      const seed = checkedSeed(await res.json());
+      if (!seed) return;
+      if (seed.source !== undefined) this.state.source = seed.source;
+      if (seed.active_nodes !== undefined) this.state.active_nodes = seed.active_nodes;
+      if (seed.org_tension !== undefined) this.state.org_tension = seed.org_tension;
+      if (seed.gini_index !== undefined) this.state.gini_index = seed.gini_index;
+      if (seed.repositories !== undefined) {
+        this.repositories = seed.repositories;
+        this.state.velocities = seed.repositories.slice(0, 8).map((r) => (r.commits || 10) / 50.0);
         const n = this.repositories.length;
         this.dyn.hover = new Array(n).fill(0);
         this.dyn.hue = new Array(n).fill(0);
@@ -264,11 +341,12 @@ export class WeftLoomEngine {
   }
 
   applyVerifiedSym2pPacket(parsed) {
-    if (parsed.metrics.active_nodes != null) this.state.active_nodes = parsed.metrics.active_nodes;
-    if (parsed.metrics.tension != null) this.state.org_tension = parsed.metrics.tension;
-    if (parsed.metrics.gini != null) this.state.gini_index = parsed.metrics.gini;
+    const { sequence, metrics } = checkedPacket(parsed);
+    if (metrics.active_nodes !== undefined) this.state.active_nodes = metrics.active_nodes;
+    if (metrics.tension !== undefined) this.state.org_tension = metrics.tension;
+    if (metrics.gini !== undefined) this.state.gini_index = metrics.gini;
     if (this.hudEl) {
-      this.hudEl.textContent = `SYM-2P verified (#${String(parsed.sequence).padStart(4, "0")}) | source=${this.state.source} | nodes=${this.state.active_nodes} | tension=${this.state.org_tension.toFixed(4)} | gini=${this.state.gini_index.toFixed(4)}`;
+      this.hudEl.textContent = `SYM-2P verified (#${String(sequence).padStart(4, "0")}) | source=${this.state.source} | nodes=${this.state.active_nodes} | tension=${this.state.org_tension.toFixed(4)} | gini=${this.state.gini_index.toFixed(4)}`;
     }
   }
 
