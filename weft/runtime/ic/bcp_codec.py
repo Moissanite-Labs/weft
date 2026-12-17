@@ -42,6 +42,7 @@ Provenance:
 from __future__ import annotations
 
 import hashlib
+import numbers
 import struct
 from typing import TYPE_CHECKING, Iterable, List, Tuple
 
@@ -62,15 +63,43 @@ NODE_TAGS = frozenset(NODE_ARITY)
 OPEN_PEER = 3
 
 
+def _checked_int(value, name: str) -> int:
+    """Return `value` as an int, rejecting bool and non-integer types.
+
+    Slots, tags, ports, and peer ports name a place in the net. Coercing
+    True, 1.9, or "1" with int() would act on port 1 instead of failing,
+    so only integer types pass. NumPy integers count.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise ValueError(f"{name} must be an integer, got {value!r}")
+    return int(value)
+
+
+def _checked_triple(values, name: str) -> List[int]:
+    if isinstance(values, (str, bytes, bytearray, memoryview)):
+        raise ValueError(f"{name} must hold exactly three integers")
+    try:
+        items = list(values)
+    except TypeError:
+        raise ValueError(f"{name} must hold exactly three integers") from None
+    if len(items) != 3:
+        raise ValueError(f"{name} must hold exactly three integers, got {len(items)}")
+    return [_checked_int(value, f"{name}[{i}]") for i, value in enumerate(items)]
+
+
 def pack_peer_ports(peers) -> int:
+    values = _checked_triple(peers, "peer_ports")
     byte = 0
-    for i, j in enumerate(peers):
-        byte |= (OPEN_PEER if j == -1 else int(j)) << (2 * i)
+    for i, j in enumerate(values):
+        if j not in (-1, 0, 1, 2):
+            raise ValueError(f"peer_ports[{i}] must be -1, 0, 1, or 2, got {j}")
+        byte |= (OPEN_PEER if j == -1 else j) << (2 * i)
     return byte
 
 
 def unpack_peer_ports(byte: int) -> List[int]:
-    if byte >> 6:
+    byte = _checked_int(byte, "peer-port byte")
+    if not 0 <= byte <= 0b111111:
         raise ValueError("BCP peer-port byte bits 6-7 must be zero")
     out = []
     for i in range(3):
@@ -123,13 +152,42 @@ def _infer_v1_peer_ports(records: list) -> List[List[int]]:
 
 def validate_port_graph(nodes: Iterable[Tuple[int, int, List[int], List[int]]], capacity: int) -> None:
     """Check `(slot, tag, ports, peer_ports)` rows form a well-formed port graph."""
-    rows = {slot: (tag, ports, peers) for slot, tag, ports, peers in nodes}
-    for slot, (tag, ports, peers) in rows.items():
-        arity = NODE_ARITY.get(tag)
-        if arity is None:
+    capacity = _checked_int(capacity, "capacity")
+    if capacity < 0:
+        raise ValueError(f"capacity must be 0 or more, got {capacity}")
+    if isinstance(nodes, (str, bytes, bytearray, memoryview)):
+        raise ValueError("nodes must hold (slot, tag, ports, peer_ports) rows")
+    try:
+        node_rows = list(nodes)
+    except TypeError:
+        raise ValueError("nodes must hold (slot, tag, ports, peer_ports) rows") from None
+    rows = {}
+    for row in node_rows:
+        if isinstance(row, (str, bytes, bytearray, memoryview)):
+            raise ValueError("each node row must be (slot, tag, ports, peer_ports)")
+        try:
+            slot, tag, ports, peers = row
+        except (TypeError, ValueError):
+            raise ValueError(
+                "each node row must be (slot, tag, ports, peer_ports)"
+            ) from None
+        slot = _checked_int(slot, "slot")
+        tag = _checked_int(tag, "tag")
+        if not 0 <= slot < capacity:
+            raise ValueError(f"node slot {slot} is outside capacity {capacity}")
+        if slot in rows:
+            raise ValueError(f"node slot {slot} appears more than once")
+        if tag not in NODE_TAGS:
             raise ValueError(f"node {slot}: unknown tag {tag}")
+        rows[slot] = (
+            tag,
+            _checked_triple(ports, f"node {slot} ports"),
+            _checked_triple(peers, f"node {slot} peer_ports"),
+        )
+    for slot, (tag, ports, peers) in rows.items():
+        arity = NODE_ARITY[tag]
         for i in range(3):
-            m, j = int(ports[i]), int(peers[i])
+            m, j = ports[i], peers[i]
             if m == -1 or j == -1:
                 if (m, j) != (-1, -1):
                     raise ValueError(f"node {slot} port {i}: half-open port")
@@ -142,7 +200,7 @@ def validate_port_graph(nodes: Iterable[Tuple[int, int, List[int], List[int]]], 
                 raise ValueError(f"node {slot} port {i}: peer port {j} beyond arity of node {m}")
             if (m, j) == (slot, i):
                 raise ValueError(f"node {slot} port {i}: wired to itself")
-            if (int(rows[m][1][j]), int(rows[m][2][j])) != (slot, i):
+            if (rows[m][1][j], rows[m][2][j]) != (slot, i):
                 raise ValueError(f"node {slot} port {i}: wire to ({m}, {j}) is not reciprocal")
 
 
@@ -183,6 +241,12 @@ def deserialize_graph_bcp(
     """
     from .ic_vm import FlatCombinatorVM
 
+    if not isinstance(blob, (bytes, bytearray, memoryview)):
+        raise ValueError(f"BCP packet must be bytes, got {type(blob).__name__}")
+    try:
+        blob = bytes(blob)
+    except (TypeError, ValueError):
+        raise ValueError("BCP packet must be a flat bytes-like value") from None
     if len(blob) < HEADER_STRUCT.size:
         raise ValueError("BCP packet shorter than 12-byte header")
     magic, version, flags, count, capacity = HEADER_STRUCT.unpack_from(blob, 0)
@@ -192,8 +256,9 @@ def deserialize_graph_bcp(
         raise ValueError(f"Unsupported BCP version: {version}")
     if flags != 0:
         raise ValueError("BCP flags must be zero")
-    if type(max_capacity) is not int or max_capacity < 0:
+    if isinstance(max_capacity, bool) or not isinstance(max_capacity, numbers.Integral) or max_capacity < 0:
         raise ValueError("BCP max_capacity must be a nonnegative integer")
+    max_capacity = int(max_capacity)
     if capacity > max_capacity:
         raise ValueError(f"BCP capacity {capacity} exceeds decode limit {max_capacity}")
     expected_len = HEADER_STRUCT.size + count * NODE_STRUCT.size

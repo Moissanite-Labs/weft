@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 
 from weft.runtime.ic import FlatCombinatorVM, deserialize_graph_bcp, serialize_graph_bcp
+from weft.runtime.ic.bcp_codec import pack_peer_ports, unpack_peer_ports, validate_port_graph
 
 OPEN = 0b111111  # all three ports open
 
@@ -243,6 +244,73 @@ class TestReductionFailureContract(unittest.TestCase):
                 self.assertEqual(vm.interact(a, b, tension=tension, metabolic_budget=budget), expected)
                 self.assertEqual(vm.trace_log[-1]["tension"], tension)
                 self.assertEqual(vm.trace_log[-1]["metabolic_budget"], budget)
+
+
+class TestBCPHelperBoundary(unittest.TestCase):
+    def test_pack_peer_ports_requires_three_peer_values(self):
+        self.assertEqual(pack_peer_ports([-1, -1, -1]), OPEN)
+        self.assertEqual(pack_peer_ports((0, 1, 2)), 0b100100)
+        self.assertEqual(pack_peer_ports(iter([2, -1, 0])), 0b001110)
+        self.assertEqual(pack_peer_ports([np.int64(1), -1, -1]), peers(1))
+        for bad in ([], [0], [0, 1], [0, 1, 2, 0], [3, -1, -1], [4, -1, -1],
+                    [-2, -1, -1], ["1", -1, -1], [1.9, -1, -1], [True, -1, -1],
+                    [None, -1, -1], "012", 123, None):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    pack_peer_ports(bad)
+
+    def test_unpack_peer_ports_requires_a_six_bit_byte(self):
+        self.assertEqual(unpack_peer_ports(OPEN), [-1, -1, -1])
+        self.assertEqual(unpack_peer_ports(0b100100), [0, 1, 2])
+        self.assertEqual(unpack_peer_ports(np.int64(0)), [0, 0, 0])
+        for bad in (64, 255, -1, True, 1.0, "1", None):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    unpack_peer_ports(bad)
+        for byte in range(64):
+            self.assertEqual(pack_peer_ports(unpack_peer_ports(byte)), byte)
+
+    def test_validate_port_graph_requires_well_formed_rows(self):
+        good = [(0, 1, [1, -1, -1], [0, -1, -1]),
+                (1, 1, [0, -1, -1], [0, -1, -1])]
+        validate_port_graph(good, 2)
+        validate_port_graph(iter(good), np.int64(2))
+        validate_port_graph([], 0)
+        bad_cases = [
+            ([(0, 0, [1, -1, -1], [0, -1, -1]),
+              (0, 0, [-1, -1, -1], [-1, -1, -1])], 2),  # duplicate slot hides bad row
+            ([(5, 0, [-1, -1, -1], [-1, -1, -1])], 2),  # slot beyond capacity
+            ([(-1, 0, [-1, -1, -1], [-1, -1, -1])], 2),  # negative slot
+            ([(True, True, [-1, -1, -1], [-1, -1, -1])], 2),  # bool slot and tag
+            ([(0, 9, [-1, -1, -1], [-1, -1, -1])], 1),  # unknown tag
+            ([(0, 1, ["1", -1, -1], ["0", -1, -1]),
+              (1, 1, ["0", -1, -1], ["0", -1, -1])], 2),  # string ports
+            ([(0, 1, [1.9, -1, -1], [0.9, -1, -1]),
+              (1, 1, [0.9, -1, -1], [0.9, -1, -1])], 2),  # float ports
+            ([(0, 0, [-1, -1, -1, 99], [-1, -1, -1, 99])], 1),  # fourth port
+            ([(0, 0, [-1], [-1])], 1),  # short port lists
+            ([(0, 0, [-1, -1, -1])], 1),  # short row
+            ("abc", 2),
+            (123, 2),
+            (good, "2"),
+            (good, 2.5),
+            (good, True),
+            ([], -1),
+        ]
+        for nodes, capacity in bad_cases:
+            with self.subTest(nodes=nodes, capacity=capacity):
+                with self.assertRaises(ValueError):
+                    validate_port_graph(nodes, capacity)
+
+    def test_deserialize_requires_a_bytes_like_packet(self):
+        empty = packet(0)
+        self.assertEqual(deserialize_graph_bcp(empty).capacity, 0)
+        self.assertEqual(deserialize_graph_bcp(bytearray(empty)).capacity, 0)
+        self.assertEqual(deserialize_graph_bcp(memoryview(empty)).capacity, 0)
+        for bad in ("WEFT........", 123, None, [1, 2, 3]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    deserialize_graph_bcp(bad)
 
 
 if __name__ == "__main__":
