@@ -73,6 +73,33 @@ def template_digest() -> str:
     return h.hexdigest()
 
 
+def load_yaml_no_duplicates(text: str):
+    """yaml.safe_load, except a repeated key fails instead of keeping the last.
+
+    A first wrong title followed by the real one would otherwise pass
+    unseen, in front matter and in series.yml alike.
+    """
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def construct_mapping(loader, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = loader.construct_object(key_node, deep=True)
+            try:
+                duplicate = key in seen
+            except TypeError:
+                raise ValueError(f"unhashable key {key!r}") from None
+            if duplicate:
+                raise ValueError(f"duplicate key {key!r}")
+            seen.add(key)
+        return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+    Loader.add_constructor(
+        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_mapping)
+    return yaml.load(text, Loader=Loader)
+
+
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 VERSION_RE = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\Z")
 COMMIT_RE = re.compile(r"[0-9a-f]{7,40}\Z")
@@ -84,14 +111,19 @@ def load_paper(directory: Path) -> dict:
     if not match:
         raise SystemExit(f"{directory}/paper.md: missing YAML front matter")
     try:
-        meta = yaml.safe_load(match.group(1))
+        meta = load_yaml_no_duplicates(match.group(1))
     except (yaml.YAMLError, ValueError) as e:
         raise SystemExit(f"{directory}/paper.md: front matter does not parse: {e}")
     if not isinstance(meta, dict):
         raise SystemExit(f"{directory}/paper.md: front matter must be a mapping of fields")
-    for key in ("title", "subtitle", "number", "slug", "version", "date", "authors", "status", "commit", "abstract"):
+    required = ("title", "subtitle", "number", "slug", "version", "date", "authors", "status", "commit", "abstract")
+    for key in required:
         if key not in meta:
             raise SystemExit(f"{directory}/paper.md: front matter needs '{key}'")
+    # A misspelled key such as keyword: would otherwise load and be dropped
+    # from the page without a word.
+    for key in sorted(set(meta) - set(required) - {"keywords"}, key=repr):
+        raise SystemExit(f"{directory}/paper.md: front matter has unknown field '{key}'")
 
     def fail(key: str, want: str) -> None:
         raise SystemExit(f"{directory}/paper.md: front matter '{key}' must be {want}, got {meta[key]!r}")
@@ -110,6 +142,10 @@ def load_paper(directory: Path) -> dict:
     if isinstance(meta["date"], dt.datetime) or not isinstance(meta["date"], (dt.date, str)):
         fail("date", "a date such as 2026-11-08")
     if isinstance(meta["date"], str):
+        # fromisoformat also takes 20260101 and week dates; the front
+        # matter form is the plain calendar date.
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", meta["date"]):
+            fail("date", "a date such as 2026-11-08")
         try:
             dt.date.fromisoformat(meta["date"])
         except ValueError:
@@ -120,6 +156,12 @@ def load_paper(directory: Path) -> dict:
             not isinstance(meta["keywords"], list)
             or any(not isinstance(k, str) or not k.strip() for k in meta["keywords"])):
         fail("keywords", "a list of non-empty strings")
+    if "keywords" in meta:
+        stripped = [k.strip() for k in meta["keywords"]]
+        if len(set(stripped)) != len(stripped):
+            fail("keywords", "a list without repeats")
+    if not text[match.end():].strip():
+        raise SystemExit(f"{directory}/paper.md: paper body is empty")
     figures = sorted((directory / "figures").glob("*")) if (directory / "figures").is_dir() else []
     for f in figures:
         if f.is_symlink() or not f.is_file():
@@ -274,15 +316,64 @@ def site_chrome() -> dict:
 def previous_versions(p: dict) -> str:
     """Links to earlier PDF editions kept beside the current one (committed under site/papers/<slug>/)."""
     prefix = f"ml-weft-paper-{p['number']}-{p['slug']}-v"
-    olds = sorted(f.name for f in (OUT / p["slug"]).glob(prefix + "*.pdf") if f.name != pdf_name(p))
+    olds = []
+    for f in sorted((OUT / p["slug"]).glob(prefix + "*.pdf")):
+        if f.name == pdf_name(p):
+            continue
+        # A directory or symlink with a PDF name is not an edition, and
+        # the version in the name goes into the page as written.
+        if f.is_symlink() or not f.is_file():
+            raise SystemExit(f"{f}: earlier PDF editions must be regular files")
+        if not VERSION_RE.match(f.name[len(prefix):-4]):
+            raise SystemExit(f"{f}: earlier PDF edition name must end in a plain version")
+        olds.append(f.name)
     if not olds:
         return ""
-    links = ", ".join(f'<a href="{n}">v{n[len(prefix):-4]}</a>' for n in olds)
+    links = ", ".join(
+        f'<a href="{html.escape(n, quote=True)}">v{html.escape(n[len(prefix):-4])}</a>'
+        for n in olds)
     return f" Earlier PDF editions: {links}."
 
 
 def human_size(n: int) -> str:
+    if type(n) is not int or n < 0:
+        raise ValueError(f"size must be a non-negative integer, got {n!r}")
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
+
+
+def load_upcoming(path: Path | None = None) -> list[dict]:
+    """Planned papers from series.yml, checked before they reach the index.
+
+    Entries were used as written: a missing title crashed with a bare
+    KeyError, a bool number compared equal to a published paper, and two
+    entries with one number both rendered.
+    """
+    path = PAPERS / "series.yml" if path is None else path
+    try:
+        series = load_yaml_no_duplicates(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError, ValueError) as e:
+        raise SystemExit(f"{path}: cannot read planned papers: {e}") from None
+    if series is None:
+        series = {}
+    if not isinstance(series, dict) or set(series) - {"upcoming"}:
+        raise SystemExit(f"{path}: must hold only an 'upcoming' list")
+    upcoming = series.get("upcoming", [])
+    if not isinstance(upcoming, list):
+        raise SystemExit(f"{path}: 'upcoming' must be a list")
+    seen = set()
+    for entry in upcoming:
+        if not isinstance(entry, dict) or set(entry) != {"number", "title", "subtitle", "status"}:
+            raise SystemExit(
+                f"{path}: each upcoming paper needs only number, title, subtitle and status, got {entry!r}")
+        if type(entry["number"]) is not int or entry["number"] < 0:
+            raise SystemExit(f"{path}: upcoming number must be a non-negative integer, got {entry['number']!r}")
+        for key in ("title", "subtitle", "status"):
+            if not isinstance(entry[key], str) or not entry[key].strip():
+                raise SystemExit(f"{path}: upcoming {key} must be a non-empty string, got {entry[key]!r}")
+        if entry["number"] in seen:
+            raise SystemExit(f"{path}: upcoming number {entry['number']} is used twice")
+        seen.add(entry["number"])
+    return upcoming
 
 
 # ---------------------------------------------------------------- build
@@ -321,9 +412,8 @@ def build_html(papers: list[dict], out: Path, pdf_sizes: dict) -> dict[str, str]
             </div>
           </div>
         </article>""")
-    series = yaml.safe_load((PAPERS / "series.yml").read_text(encoding="utf-8")) or {}
     published = {p["number"] for p in papers}
-    for u in series.get("upcoming", []):
+    for u in load_upcoming():
         if u["number"] in published:
             continue
         cards.append(f"""        <article class="card paper-card upcoming">
@@ -365,6 +455,67 @@ def build_pdf(p: dict, destination: Path) -> int:
     return destination.stat().st_size
 
 
+MANIFEST_ENTRY_KEYS = {"slug", "number", "version", "pdf", "pdf_bytes",
+                       "source_sha256", "templates_sha256"}
+
+
+def manifest_errors(manifest, papers: list[dict], templates_sha256: str) -> list[str]:
+    """Check manifest.json against the papers and the PDFs on disk.
+
+    The manifest is the record --check verifies, so it cannot be trusted
+    as written: duplicate slugs kept the last entry, an entry for a paper
+    that no longer exists was ignored, and pdf_bytes was never compared
+    with the PDF it describes.
+    """
+    if not isinstance(manifest, dict):
+        return ["site/papers/manifest.json must contain an object"]
+    errors = []
+    if set(manifest) != {"pandoc", "papers"}:
+        errors.append("site/papers/manifest.json must contain only pandoc and papers")
+    if manifest.get("pandoc") != f"pandoc {PANDOC_VERSION}":
+        errors.append(
+            f"site/papers/manifest.json pandoc must be 'pandoc {PANDOC_VERSION}', "
+            f"got {manifest.get('pandoc')!r}")
+    entries = manifest.get("papers")
+    if not isinstance(entries, list):
+        return errors + ["site/papers/manifest.json papers must be a list"]
+    by_slug = {p["slug"]: p for p in papers}
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != MANIFEST_ENTRY_KEYS:
+            errors.append(f"site/papers/manifest.json entry must contain only "
+                          f"{sorted(MANIFEST_ENTRY_KEYS)}, got {entry!r}")
+            continue
+        slug = entry["slug"]
+        if not isinstance(slug, str) or slug not in by_slug:
+            errors.append(f"site/papers/manifest.json has an entry for unknown paper {slug!r}")
+            continue
+        if slug in seen:
+            errors.append(f"{slug}: duplicate manifest entry")
+            continue
+        seen.add(slug)
+        paper = by_slug[slug]
+        if entry["number"] != paper["number"] or type(entry["number"]) is not int:
+            errors.append(f"{slug}: manifest number {entry['number']!r} does not match the paper")
+        if entry["version"] != paper["version"]:
+            errors.append(f"{slug}: manifest version {entry['version']!r} does not match the paper")
+        if entry["pdf"] != pdf_name(paper):
+            errors.append(f"{slug}: manifest pdf {entry['pdf']!r} must be {pdf_name(paper)}")
+        if entry["source_sha256"] != paper["source_sha256"] or entry["templates_sha256"] != templates_sha256:
+            errors.append(f"{slug}: sources or templates changed since the PDF was built (run scripts/build_papers.py)")
+        pdf_path = OUT / slug / pdf_name(paper)
+        if type(entry["pdf_bytes"]) is not int or entry["pdf_bytes"] <= 0:
+            errors.append(f"{slug}: manifest pdf_bytes must be a positive integer, got {entry['pdf_bytes']!r}")
+        elif not pdf_path.is_file():
+            errors.append(f"{slug}: missing PDF {pdf_name(paper)}")
+        elif pdf_path.stat().st_size != entry["pdf_bytes"]:
+            errors.append(f"{slug}: PDF is {pdf_path.stat().st_size} bytes, "
+                          f"manifest says {entry['pdf_bytes']} (run scripts/build_papers.py)")
+    for slug in sorted(set(by_slug) - seen):
+        errors.append(f"{slug}: not built")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-pdf", action="store_true", help="skip PDF generation")
@@ -377,19 +528,17 @@ def main() -> int:
     manifest_path = OUT / "manifest.json"
 
     if args.check:
-        manifest = json.loads(manifest_path.read_text())
-        errors = []
-        by_slug = {m["slug"]: m for m in manifest["papers"]}
-        for p in papers:
-            m = by_slug.get(p["slug"])
-            if not m:
-                errors.append(f"{p['slug']}: not built")
-                continue
-            if m["source_sha256"] != p["source_sha256"] or m["templates_sha256"] != tdigest:
-                errors.append(f"{p['slug']}: sources or templates changed since the PDF was built (run scripts/build_papers.py)")
-            if not (OUT / p["slug"] / pdf_name(p)).is_file():
-                errors.append(f"{p['slug']}: missing PDF {pdf_name(p)}")
-        sizes = {m["slug"]: human_size(m["pdf_bytes"]) for m in manifest["papers"]}
+        try:
+            manifest = json.loads(manifest_path.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"FAIL cannot read site/papers/manifest.json: {e}", file=sys.stderr)
+            print(json.dumps({"status": "FAIL", "papers": [p["slug"] for p in papers]}))
+            return 1
+        errors = manifest_errors(manifest, papers, tdigest)
+        entries = manifest.get("papers") if isinstance(manifest, dict) else []
+        sizes = {m["slug"]: human_size(m["pdf_bytes"]) for m in entries
+                 if isinstance(m, dict) and isinstance(m.get("slug"), str)
+                 and type(m.get("pdf_bytes")) is int and m["pdf_bytes"] > 0}
         with tempfile.TemporaryDirectory() as tmp:
             fresh = build_html(papers, Path(tmp), sizes)
             for rel, digest in fresh.items():
@@ -402,8 +551,18 @@ def main() -> int:
         return 1 if errors else 0
 
     OUT.mkdir(parents=True, exist_ok=True)
-    old = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"papers": []}
-    old_by_slug = {m["slug"]: m for m in old["papers"]}
+    try:
+        old = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"papers": []}
+    except (OSError, json.JSONDecodeError) as e:
+        raise SystemExit(f"cannot read site/papers/manifest.json: {e}") from None
+    if not isinstance(old, dict) or not isinstance(old.get("papers"), list) or any(
+            not isinstance(m, dict) or not isinstance(m.get("slug"), str) for m in old["papers"]):
+        raise SystemExit("site/papers/manifest.json must contain a papers list of entries with a slug")
+    old_by_slug = {}
+    for m in old["papers"]:
+        if m["slug"] in old_by_slug:
+            raise SystemExit(f"site/papers/manifest.json has a duplicate entry for {m['slug']}")
+        old_by_slug[m["slug"]] = m
     entries, sizes = [], {}
     for p in papers:
         target = OUT / p["slug"]
@@ -412,7 +571,13 @@ def main() -> int:
         pdf_path = target / pdf_name(p)
         if args.no_pdf:
             prev = old_by_slug.get(p["slug"])
-            if not prev or not pdf_path.is_file():
+            # The carried entry must describe this paper and the PDF on
+            # disk, or the new manifest repeats a stale version and size.
+            if (not prev or set(prev) != MANIFEST_ENTRY_KEYS
+                    or prev["number"] != p["number"] or prev["version"] != p["version"]
+                    or prev["pdf"] != pdf_name(p) or type(prev["pdf_bytes"]) is not int
+                    or prev["pdf_bytes"] <= 0 or not pdf_path.is_file()
+                    or pdf_path.stat().st_size != prev["pdf_bytes"]):
                 raise SystemExit(f"{p['slug']}: no existing PDF; build without --no-pdf first")
             entry = dict(prev)
             entry["templates_sha256"] = tdigest
