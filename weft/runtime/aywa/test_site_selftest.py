@@ -171,5 +171,110 @@ class TestVendoredWidgets(SiteTreeCase):
             site_selftest.assert_vendored_files_intact()
 
 
+class TestHeadersParsing(SiteTreeCase):
+    def check(self, headers: str, pages: list[str] | None = None) -> dict:
+        self.write_site(headers, ["index.html"] if pages is None else pages)
+        return site_selftest.assert_security_headers()
+
+    def test_unicode_indent_is_not_a_header_line(self) -> None:
+        for indent in ("\u00a0", "\u2003"):
+            with self.subTest(indent=repr(indent)):
+                with self.assertRaises(AssertionError):
+                    self.check(f"/\n{indent}Content-Security-Policy: {FIRST_PARTY}\n")
+
+    def test_unicode_line_join_is_not_a_line_break(self) -> None:
+        for joiner in ("\u2028", "\u0085", "\x0b"):
+            with self.subTest(joiner=repr(joiner)):
+                with self.assertRaises(AssertionError):
+                    self.check(f"/{joiner}  Content-Security-Policy: {FIRST_PARTY}\n")
+
+    def test_non_breaking_space_before_colon_hides_the_header_name(self) -> None:
+        with self.assertRaises(AssertionError):
+            self.check(f"/\n  Content-Security-Policy\u00a0: {FIRST_PARTY}\n")
+
+    def test_non_breaking_space_inside_csp_hides_frame_ancestors(self) -> None:
+        with self.assertRaises(AssertionError):
+            self.check(
+                "/\n  Content-Security-Policy: default-src 'self'; "
+                "frame-ancestors\u00a0'none'\n"
+            )
+
+    def test_tab_indent_and_crlf_lines_still_pass(self) -> None:
+        result = self.check(f"/\r\n\tContent-Security-Policy: {FIRST_PARTY}\r\n")
+        self.assertEqual(result, {"pages_checked": 1})
+
+    def test_no_html_pages_fails(self) -> None:
+        with self.assertRaises(AssertionError):
+            self.check(f"/\n  Content-Security-Policy: {FIRST_PARTY}\n", pages=[])
+
+    def test_missing_headers_file_fails_by_name(self) -> None:
+        with open(os.path.join(self.site, "index.html"), "w", encoding="utf-8") as f:
+            f.write("<html></html>")
+        with self.assertRaises(AssertionError):
+            site_selftest.assert_security_headers()
+
+    def test_parse_headers_file_rejects_non_strings(self) -> None:
+        for bad in (None, 123, b"/\n"):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    site_selftest.parse_headers_file(bad)
+
+
+class TestVendoredManifest(SiteTreeCase):
+    def setUp(self) -> None:
+        super().setUp()
+        vendor = types.ModuleType("scripts.vendor")
+        vendor.check = lambda: []
+        scripts = types.ModuleType("scripts")
+        scripts.vendor = vendor
+        self._old_modules = {name: sys.modules.get(name) for name in ("scripts", "scripts.vendor")}
+        sys.modules["scripts"] = scripts
+        sys.modules["scripts.vendor"] = vendor
+        os.makedirs(site_selftest.WIDGETS_DOC)
+        for seed in site_selftest.WIDGET_SEEDS:
+            with open(
+                os.path.join(site_selftest.WIDGETS_DOC, f"{seed}.html"), "w", encoding="utf-8"
+            ) as f:
+                f.write("<html></html>")
+
+    def tearDown(self) -> None:
+        for name, module in self._old_modules.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+        super().tearDown()
+
+    def check(self, manifest_text: str) -> dict:
+        with open(os.path.join(self.site, "VENDORED.json"), "w", encoding="utf-8") as f:
+            f.write(manifest_text)
+        return site_selftest.assert_vendored_files_intact()
+
+    def test_directory_named_like_a_widget_fails(self) -> None:
+        seed = site_selftest.WIDGET_SEEDS[0]
+        os.remove(os.path.join(site_selftest.WIDGETS_DOC, f"{seed}.html"))
+        os.makedirs(os.path.join(site_selftest.WIDGETS_DOC, f"{seed}.html"))
+        with self.assertRaises(AssertionError):
+            self.check('{"sources": {"eido": {"commit": "abc123"}}}')
+
+    def test_manifest_shape_problems_fail_by_name(self) -> None:
+        bad = (
+            "{}",
+            '{"sources": []}',
+            '{"sources": {}}',
+            '{"sources": {"eido": {}}}',
+            '{"sources": {"eido": {"commit": 123}}}',
+            '{"sources": {"eido": {"commit": ""}}}',
+            "[]",
+            "{",
+            '{"sources": {"eido": {"commit": "first"}},'
+            ' "sources": {"eido": {"commit": "second"}}}',
+        )
+        for manifest_text in bad:
+            with self.subTest(manifest=manifest_text):
+                with self.assertRaises(AssertionError):
+                    self.check(manifest_text)
+
+
 if __name__ == "__main__":
     unittest.main()
