@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import time
@@ -74,8 +75,16 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
     The caller in harvest_moissanite_telemetry falls back to the labelled
     fixture on any failure.
     """
-    if not isinstance(org, str) or not _ORG_RE.match(org):
+    if not isinstance(org, str) or not _ORG_RE.fullmatch(org):
         raise ValueError(f"org must be a GitHub login name, got {org!r}")
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not 0 < timeout < math.inf
+    ):
+        raise ValueError(
+            f"timeout must be a finite number above zero, got {timeout!r}"
+        )
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "weft-telemetry-harvester/1.0",
@@ -132,7 +141,12 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
         size_kb = max(1, _count_field(item, "size", 10))
         commits_est = int(base.get("commits", max(1, min(100, size_kb // 8))))
         prs_est = int(base.get("prs", max(1, open_issues // 2)))
-        tension = round(min(0.84, 0.10 + 0.02 * open_issues + 0.003 * commits_est), 4)
+        # Cap the count before the float math. Tension already reaches
+        # the 0.84 ceiling well below the cap, so results do not change
+        # and a huge count cannot overflow the conversion.
+        tension = round(
+            min(0.84, 0.10 + 0.02 * min(open_issues, 1000) + 0.003 * commits_est), 4
+        )
         nodes.append(
             {
                 "name": name,
@@ -148,7 +162,7 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
 
 
 def harvest_moissanite_telemetry(
-    out_dir: Optional[str] = None,
+    out_dir: "Optional[str | os.PathLike[str]]" = None,
     *,
     live: Optional[bool] = None,
 ) -> Dict[str, Any]:
@@ -156,8 +170,24 @@ def harvest_moissanite_telemetry(
     Build the 19-repository telemetry snapshot, 64-byte uniform binary frame,
     and canonical SYM-2P/1.0 packet line.
     """
+    # Check both arguments before any fetch, so a caller bug fails fast
+    # instead of after network work. A truthy string such as "false"
+    # must not decide whether live data is fetched.
+    if live is not None and not isinstance(live, bool):
+        raise ValueError(f"live must be True, False, or None, got {live!r}")
+    if out_dir is not None:
+        if isinstance(out_dir, (str, os.PathLike)):
+            out_dir = os.fspath(out_dir)
+        if not isinstance(out_dir, str) or not out_dir:
+            raise ValueError(
+                f"out_dir must be None or a non-empty path, got {out_dir!r}"
+            )
     if live is None:
-        live = os.environ.get("WEFT_GITHUB_LIVE", "").strip() in ("1", "true", "yes")
+        live = os.environ.get("WEFT_GITHUB_LIVE", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
     source = "fixture"
     repos = [dict(r) for r in MOISSANITE_REPOS_FIXTURE]
@@ -242,7 +272,9 @@ def harvest_moissanite_telemetry(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Harvest Moissanite-Labs telemetry (fixture or --live).")
     parser.add_argument("--out-dir", default=None, help="Optional directory to write telemetry files.")
-    parser.add_argument("--live", action="store_true", help="Query live GitHub REST API instead of offline fixture.")
+    # default=None keeps "flag absent" apart from "fixture please", so
+    # WEFT_GITHUB_LIVE still applies when the flag is not given.
+    parser.add_argument("--live", action="store_true", default=None, help="Query live GitHub REST API instead of offline fixture.")
     args = parser.parse_args()
     res = harvest_moissanite_telemetry(args.out_dir, live=args.live)
     print(json.dumps(res, indent=2))
