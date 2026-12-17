@@ -67,6 +67,8 @@ def split_markdown_table_row_pipe_safe(line: str) -> List[str]:
     opening run with no matching close is kept as a span to the end of the row,
     so a stray backtick never causes a split inside what may be code.
     """
+    if not isinstance(line, str):
+        raise ValueError(f"line must be a string, got {line!r}")
     if line.strip() == "":
         return []
     cells: List[str] = []
@@ -114,7 +116,44 @@ def split_markdown_table_row_pipe_safe(line: str) -> List[str]:
     return cells
 
 
+def _json_shape_error(value: Any, path: str = "certificate") -> Optional[str]:
+    """First place `value` falls outside the JSON shape, or None.
+
+    The shape is None, bool, int, finite float, string, list, and dict
+    with string keys, at any depth. A tuple, a set, an int key, or a
+    non-finite float would be converted or dropped by a JSON round trip,
+    so two different objects could share one digest, or the hashed bytes
+    would hold a literal that is not JSON.
+    """
+    if value is None or isinstance(value, (bool, int, str)):
+        return None
+    if isinstance(value, float):
+        return None if math.isfinite(value) else f"{path} is not a finite number"
+    if isinstance(value, list):
+        for idx, item in enumerate(value):
+            error = _json_shape_error(item, f"{path}[{idx}]")
+            if error is not None:
+                return error
+        return None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                return f"{path} has a non-string key {key!r}"
+            error = _json_shape_error(item, f"{path}[{key!r}]")
+            if error is not None:
+                return error
+        return None
+    return f"{path} holds a {type(value).__name__}, which JSON cannot carry"
+
+
 def canonical_json_sha256(obj: Dict[str, Any], digest_key: str = "certificate_sha256") -> str:
+    if not isinstance(obj, dict):
+        raise ValueError(f"obj must be a dict, got {obj!r}")
+    if not isinstance(digest_key, str):
+        raise ValueError(f"digest_key must be a string, got {digest_key!r}")
+    error = _json_shape_error(obj, "obj")
+    if error is not None:
+        raise ValueError(error)
     body = {k: v for k, v in obj.items() if k != digest_key}
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -227,8 +266,10 @@ def probe_json_certificate_tamper_in_memory(
     accepted one is reported as `mutated_path`.
 
     Returns {"ok": True, "probes_passed": 2, ...} only if both tiers are rejected.
-    An empty or malformed `verdict_paths` and a non-object certificate return
-    a reason instead of a pass or a raise. An empty list would otherwise run
+    An empty or malformed `verdict_paths`, a non-object certificate, a
+    certificate holding a value JSON cannot carry, a non-string
+    `digest_key`, and a non-callable verifier return a reason instead of
+    a pass or a raise. An empty list would otherwise run
     zero probe-2 mutations and still report both probes passed.
     """
     if not isinstance(cert_obj, dict):
@@ -240,12 +281,21 @@ def probe_json_certificate_tamper_in_memory(
             not isinstance(path, (list, tuple))
             or len(path) == 0
             or any(
-                not isinstance(step, (str, int)) or isinstance(step, bool)
+                not isinstance(step, (str, int))
+                or isinstance(step, bool)
+                or (isinstance(step, int) and step < 0)
                 for step in path
             )
             for path in verdict_paths
         ):
             return {"ok": False, "reason": "verdict_paths_malformed"}
+    if not isinstance(digest_key, str):
+        return {"ok": False, "reason": "digest_key_not_a_string"}
+    if not callable(verifier_fn):
+        return {"ok": False, "reason": "verifier_not_callable"}
+    shape_error = _json_shape_error(cert_obj)
+    if shape_error is not None:
+        return {"ok": False, "reason": "certificate_not_json", "detail": shape_error}
     if not _accepts(verifier_fn, cert_obj):
         return {"ok": False, "reason": "baseline_certificate_rejected"}
 

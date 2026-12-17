@@ -241,5 +241,61 @@ class TestTwoTierTamperProbe(unittest.TestCase):
         )
 
 
+class TestJsonShapeBoundary(unittest.TestCase):
+    def test_split_rejects_non_string_line(self) -> None:
+        for line in (None, 7, b"| a | b |", ["| a |"]):
+            with self.subTest(line=line):
+                with self.assertRaisesRegex(ValueError, "line must be a string"):
+                    split_markdown_table_row_pipe_safe(line)
+
+    def test_canonical_rejects_values_json_cannot_carry(self) -> None:
+        cases = (
+            [1, 2],
+            {"x": (1, 2)},
+            {"x": {1, 2}},
+            {1: "a"},
+            {"x": float("nan")},
+            {"x": float("inf")},
+            {"x": {"y": float("-inf")}},
+            {"x": [1, b"bytes"]},
+        )
+        for obj in cases:
+            with self.subTest(obj=repr(obj)):
+                with self.assertRaises(ValueError):
+                    canonical_json_sha256(obj)
+
+    def test_canonical_rejects_non_string_digest_key(self) -> None:
+        with self.assertRaisesRegex(ValueError, "digest_key must be a string"):
+            canonical_json_sha256({"claim_ok": True}, digest_key=123)
+
+    def test_probe_returns_reason_for_non_json_certificate(self) -> None:
+        for cert in (
+            {"claim_ok": True, "s": {1}},
+            {"claim_ok": True, "pair": (1, 2)},
+            {1: True},
+            {"score": float("nan")},
+        ):
+            with self.subTest(cert=repr(cert)):
+                res = probe_json_certificate_tamper_in_memory(cert, lambda c: True)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["reason"], "certificate_not_json")
+
+    def test_probe_returns_reason_for_bad_digest_key_and_verifier(self) -> None:
+        cert = _sample_cert()
+        res = probe_json_certificate_tamper_in_memory(
+            cert, _strict_verifier, digest_key=123
+        )
+        self.assertEqual(res, {"ok": False, "reason": "digest_key_not_a_string"})
+        res = probe_json_certificate_tamper_in_memory(cert, "yes")
+        self.assertEqual(res, {"ok": False, "reason": "verifier_not_callable"})
+
+    def test_negative_verdict_path_step_is_malformed(self) -> None:
+        cert = _seal({"claim_ok": True, "xs": [1, 2]})
+        res = probe_json_certificate_tamper_in_memory(
+            cert, _strict_verifier, verdict_paths=[["xs", -1]]
+        )
+        self.assertEqual(res, {"ok": False, "reason": "verdict_paths_malformed"})
+
+
 if __name__ == "__main__":
     unittest.main()
