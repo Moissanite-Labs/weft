@@ -28,6 +28,8 @@ GOOD_META = {
 }
 GOOD_CFF = """\
 cff-version: 1.2.0
+message: "Please cite this software."
+type: software
 title: "ML Weft"
 authors:
   - family-names: Arifuddin
@@ -111,6 +113,107 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(self.run_check("[]"))
         self.assertTrue(self.run_check("{not json"))
         self.assertTrue(self.run_check(GOOD_META, "title: [unclosed\n"))
+
+    def test_good_optional_fields_pass(self) -> None:
+        meta = copy.deepcopy(GOOD_META)
+        meta["language"] = "eng"
+        meta["keywords"] = ["adaptive models", "AI safety"]
+        meta["related_identifiers"] = [
+            {
+                "identifier": "https://github.com/Moissanite-Labs/weft",
+                "relation": "isSupplementTo",
+                "resource_type": "software",
+                "scheme": "url",
+            }
+        ]
+        meta["creators"] = [
+            {"name": "Arifuddin, Ahraz", "affiliation": "Moissanite Labs", "orcid": "0000-0002-1825-0097"}
+        ]
+        self.assertEqual(self.run_check(meta), [])
+
+    def test_bad_optional_fields_fail(self) -> None:
+        cases = [
+            ("language", 123),
+            ("language", "english!"),
+            ("language", "EN"),
+            ("keywords", "adaptive models"),
+            ("keywords", [123, ""]),
+            ("keywords", []),
+            ("related_identifiers", "https://example.org"),
+            ("related_identifiers", []),
+            ("related_identifiers", [{"identifier": "", "relation": "isSupplementTo", "scheme": "url"}]),
+            ("related_identifiers", [{"identifier": "https://example.org/a b", "relation": "isSupplementTo", "scheme": "url"}]),
+            ("related_identifiers", [{"identifier": "https://example.org", "relation": "isSupplementTo", "scheme": "url", "resorce_type": "software"}]),
+            ("creators", [{"name": "Arifuddin, Ahraz", "orcid": "not-an-orcid"}]),
+            ("creators", [{"name": "Arifuddin, Ahraz", "affiliation": 123}]),
+            ("creators", [{"name": "Arifuddin, Ahraz", "orcd": "0000-0002-1825-0097"}]),
+        ]
+        for key, value in cases:
+            with self.subTest(key=key, value=value):
+                meta = copy.deepcopy(GOOD_META)
+                meta[key] = value
+                self.assertTrue(self.run_check(meta))
+
+    def test_duplicate_keys_fail_in_both_files(self) -> None:
+        dup_json = (
+            '{"title": "Wrong", "title": "ML Weft", "upload_type": "software",'
+            ' "description": "x", "creators": [{"name": "Arifuddin, Ahraz"}],'
+            ' "license": "Apache-2.0", "access_right": "open"}'
+        )
+        self.assertTrue(any("duplicate" in e for e in self.run_check(dup_json)))
+        dup_nested = (
+            '{"title": "ML Weft", "upload_type": "software", "description": "x",'
+            ' "creators": [{"name": "Wrong, A", "name": "Arifuddin, Ahraz"}],'
+            ' "license": "Apache-2.0", "access_right": "open"}'
+        )
+        self.assertTrue(any("duplicate" in e for e in self.run_check(dup_nested)))
+        dup_cff = GOOD_CFF.replace('title: "ML Weft"', 'title: "Wrong"\ntitle: "ML Weft"')
+        self.assertTrue(any("duplicate" in e for e in self.run_check(GOOD_META, dup_cff)))
+        dup_author = GOOD_CFF.replace(
+            "family-names: Arifuddin", "family-names: Wrong\n    family-names: Arifuddin"
+        )
+        self.assertTrue(any("duplicate" in e for e in self.run_check(GOOD_META, dup_author)))
+
+    def test_cff_required_fields_and_type(self) -> None:
+        self.assertTrue(self.run_check(GOOD_META, GOOD_CFF.replace("cff-version: 1.2.0\n", "")))
+        self.assertTrue(
+            self.run_check(GOOD_META, GOOD_CFF.replace('message: "Please cite this software."\n', ""))
+        )
+        self.assertTrue(self.run_check(GOOD_META, GOOD_CFF.replace("type: software", "type: dataset")))
+
+
+class PaperRecordTest(unittest.TestCase):
+    PAPER = {
+        "slug": "overview",
+        "title": "ML Weft",
+        "subtitle": "Overview",
+        "date": "2026-01-01",
+        "version": "1",
+        "number": 0,
+        "commit": "0f82f1a3",
+        "status": "early research",
+        "abstract": "About.",
+        "keywords": ["adaptive models"],
+    }
+
+    def test_software_doi_form(self) -> None:
+        record = zenodo.paper_record(self.PAPER, [], "10.5281/zenodo.1234567")
+        dois = [r for r in record["related_identifiers"] if r["scheme"] == "doi"]
+        self.assertEqual([r["identifier"] for r in dois], ["10.5281/zenodo.1234567"])
+        self.assertEqual(
+            [r for r in zenodo.paper_record(self.PAPER, [], None)["related_identifiers"] if r["scheme"] == "doi"],
+            [],
+        )
+        for bad in ["not a doi", "https://doi.org/10.5281/zenodo.123", "10.5281/zenodo.123\n", " 10.5281/zenodo.123 ", "10.5281/zenodo.abc", ""]:
+            with self.subTest(doi=bad):
+                with self.assertRaises(ValueError):
+                    zenodo.paper_record(self.PAPER, [], bad)
+
+    def test_datetime_date_writes_the_date_part(self) -> None:
+        import datetime as dt
+
+        paper = dict(self.PAPER, date=dt.datetime(2026, 1, 1, 12, 30))
+        self.assertEqual(zenodo.paper_record(paper, [], None)["publication_date"], "2026-01-01")
 
 
 if __name__ == "__main__":
