@@ -249,7 +249,7 @@ class ManifestValidationTest(unittest.TestCase):
             (("lab_site", "sha"), "../..", "lab_site.sha must be 40"),
             (("lab_site", "sha"), "a" * 39, "lab_site.sha must be 40"),
             (("lab_site", "repo"), "http://github.com/x/y", "must be an https URL"),
-            (("lab_site", "repo"), "ext::sh -c id", "must be an https URL"),
+            (("lab_site", "repo"), "ext::sh -c id", "whitespace"),
             (("lab_site", "repo"), "--upload-pack=id", "must be an https URL"),
             (("lab_site", "repo"), "https://user@github.com/x/y", "userinfo"),
             (("lab_site", "repo"), "https://github.com/x/y z", "whitespace"),
