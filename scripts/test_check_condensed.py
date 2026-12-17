@@ -39,12 +39,14 @@ def good_data():
 
 
 class CheckOneTest(unittest.TestCase):
-    def check(self, data):
+    def check(self, data, page_text=PAGE, raw=None):
         with tempfile.TemporaryDirectory() as td:
             page = Path(td) / "index.html"
-            page.write_text(PAGE, encoding="utf-8")
+            page.write_text(page_text, encoding="utf-8")
             data_path = Path(td) / "condensed.json"
-            data_path.write_text(json.dumps(data), encoding="utf-8")
+            data_path.write_text(
+                raw if raw is not None else json.dumps(data), encoding="utf-8"
+            )
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 ok = condensed.check_one(page, data_path)
@@ -106,6 +108,116 @@ class CheckOneTest(unittest.TestCase):
                 ok, out = self.check(data)
                 self.assertFalse(ok)
                 self.assertIn("FAIL:", out)
+
+    def test_misspelled_group_name_fails(self):
+        # The browser needs data.blocks; a group under any other name
+        # never shows, so the check must not pass it as empty.
+        ok, out = self.check({"block": {KEY: ["a", "b", "c"]}})
+        self.assertFalse(ok)
+        self.assertIn("unknown top-level key 'block'", out)
+
+    def test_version_and_levels_are_checked(self):
+        ok, _ = self.check({**good_data(), "version": 1,
+                            "levels": ["Full", "Concise", "Terse", "Caveman"]})
+        self.assertTrue(ok)
+        for data in ({**good_data(), "version": 2},
+                     {**good_data(), "levels": ["Full", "Concise"]},
+                     {**good_data(), "version": True}):
+            with self.subTest(data=data):
+                ok, out = self.check(data)
+                self.assertFalse(ok)
+                self.assertIn("FAIL:", out)
+
+    def test_duplicate_json_key_fails(self):
+        raw = '{"blocks": {"deadbeef": ["a", "b", "c"]}, "blocks": {}}'
+        ok, out = self.check(None, raw=raw)
+        self.assertFalse(ok)
+        self.assertIn("duplicate key 'blocks'", out)
+
+    def test_unreadable_input_fails_without_raising(self):
+        ok, out = self.check(None, raw="{not json")
+        self.assertFalse(ok)
+        self.assertIn("cannot read condensed data", out)
+        ok, out = self.check(
+            {"blocks": {}}, page_text="<html><body><p>no main here</p>"
+        )
+        self.assertFalse(ok)
+        self.assertIn("no <main>", out)
+
+    def test_bare_class_attribute_does_not_crash(self):
+        page = PAGE.replace("<p>", "<p class>", 1)
+        ok, _ = self.check(good_data(), page_text=page)
+        self.assertTrue(ok)
+
+    def test_duplicate_attribute_keeps_the_first_value(self):
+        # The browser keeps class="hero" here, so the passage is
+        # excluded and its entry matches nothing.
+        page = PAGE.replace(
+            "<p>", '<p class="hero" class="">', 1
+        )
+        ok, out = self.check(good_data(), page_text=page)
+        self.assertFalse(ok)
+        self.assertIn("matches no passage", out)
+        page = PAGE.replace(
+            "<p>", '<p class="" class="hero">', 1
+        )
+        ok, _ = self.check(good_data(), page_text=page)
+        self.assertTrue(ok)
+
+    def test_second_main_is_scanned(self):
+        key = condensed.fnv("one two three four five six")
+        page = PAGE.replace(
+            "</body>", "<main><p>one two three four five six</p></main></body>"
+        )
+        data = good_data()
+        data["blocks"][key] = ["a", "b", "c"]
+        ok, _ = self.check(data, page_text=page)
+        self.assertTrue(ok)
+
+    def test_template_content_is_not_a_passage(self):
+        page = PAGE.replace(
+            "</main>",
+            "<template><p>hidden template words stay hidden</p></template></main>",
+        )
+        key = condensed.fnv("hidden template words stay hidden")
+        data = good_data()
+        data["blocks"][key] = ["a", "b", "c"]
+        ok, out = self.check(data, page_text=page)
+        self.assertFalse(ok)
+        self.assertIn("matches no passage", out)
+
+    def test_implied_end_tags_make_siblings(self):
+        # The browser closes the first p at the div and the first li
+        # at the second li, so all four blocks are passages.
+        page = (
+            "<main><p>alpha beta gamma delta<div>block</div>"
+            "<p>one two three four five"
+            "<ul><li>red orange yellow green"
+            "<li>blue indigo violet white</ul></main>"
+        )
+        texts = [
+            "alpha beta gamma delta",
+            "one two three four five",
+            "red orange yellow green",
+            "blue indigo violet white",
+        ]
+        data = {"blocks": {condensed.fnv(t): ["a", "b", "c"] for t in texts}}
+        ok, out = self.check(data, page_text=page)
+        self.assertTrue(ok, out)
+
+    def test_whitespace_follows_javascript(self):
+        # \ufeff is whitespace to JavaScript \s and collapses; \x1c
+        # is not, so it stays in the hashed text.
+        page = (
+            "<main><p>alpha\ufeffbeta gamma delta epsilon</p>"
+            "<p>one\x1ctwo three four five six</p></main>"
+        )
+        data = {"blocks": {
+            condensed.fnv("alpha beta gamma delta epsilon"): ["a", "b", "c"],
+            condensed.fnv("one\x1ctwo three four five six"): ["a", "b", "c"],
+        }}
+        ok, out = self.check(data, page_text=page)
+        self.assertTrue(ok, out)
 
 
 if __name__ == "__main__":
