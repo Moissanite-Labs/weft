@@ -29,6 +29,15 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_check_lanes.py
           python3 scripts/check_lanes.py
+      - name: Every test file is run by a workflow
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_test_coverage.py
+          python3 scripts/check_test_coverage.py
+      - name: Studies and flex-burn tests (stdlib only)
+        run: |
+          python3 -I -O -B -W error studies/expedition-weft-t5-verifier/test_weft_t5_r5.py
+          python3 -m unittest discover -s studies/mesanet-spd-cg-readout-guard -p 'test_*.py'
+          python3 -m unittest discover -s tools/flex_burn_hardened -p 'test_*.py'
       - name: Pages staging allow list
         run: python3 -m unittest discover -s scripts -p test_sync_pages_seed.py
       - name: tools/ (pipe-safe splitter and certificate tamper probe)
