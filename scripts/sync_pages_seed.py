@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import sys
 from typing import Any, Dict, List
 
@@ -56,41 +57,92 @@ FORBIDDEN_SITE_FIELD_PATHS = (
 )
 
 
+# Names that must never ride along inside an allow-listed directory (#396).
+# The directories are copied whole, so a name rule is the only guard a
+# planted file meets. Hidden segments cover `.env` and `.git`; the lists
+# below cover the non-hidden secret and backup shapes.
+SECRET_NAME_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+                        "credentials.", "credentials-", "credentials_")
+SECRET_NAME_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+BACKUP_NAME_SUFFIXES = (".bak", ".orig", ".swp", ".swo", "~")
+
+
 def _check_staged_source() -> None:
     """Every allow-listed entry must exist as a real file or directory.
 
     A symlink anywhere in the staged tree would copy its target, which can
-    sit outside `site/`, so symlinks are refused rather than followed.
-    Forbidden internal names and retired field paths are refused at any
-    depth and in any case, not only at the top level.
+    sit outside `site/`, so symlinks are refused rather than followed. A
+    hard link does the same with no target to read, so a file with more
+    than one link is refused too. Forbidden internal names, hidden names,
+    secret-shaped names, backup names, and retired field paths are refused
+    at any depth and in any case, not only at the top level. A forbidden
+    name matches with any extension, so `corpus.md` meets the `corpus`
+    rule. Non-regular files are refused here, before the old dist is
+    removed, instead of failing inside the copy.
     """
     forbidden_names = {name.lower() for name in FORBIDDEN_INTERNAL_DOCS}
+    forbidden_stems = {name.rsplit(".", 1)[0] for name in forbidden_names}
     forbidden_paths = {rel.lower() for rel in FORBIDDEN_SITE_FIELD_PATHS}
 
     def check(rel: str) -> None:
         parts = rel.split(os.sep)
-        if any(part.lower() in forbidden_names for part in parts):
-            raise RuntimeError(f"Forbidden internal docs in Pages source: {rel}")
+        for part in parts:
+            lower = part.lower()
+            stem = lower.split(".", 1)[0]
+            if lower in forbidden_names or stem in forbidden_stems:
+                raise RuntimeError(f"Forbidden internal docs in Pages source: {rel}")
+            if part.startswith("."):
+                raise RuntimeError(f"Hidden name in Pages source: {rel}")
+            if lower == "credentials" or lower.startswith(SECRET_NAME_PREFIXES) or lower.endswith(SECRET_NAME_SUFFIXES):
+                raise RuntimeError(f"Secret-shaped name in Pages source: {rel}")
+            if lower.endswith(BACKUP_NAME_SUFFIXES):
+                raise RuntimeError(f"Backup name in Pages source: {rel}")
         if rel.lower() in forbidden_paths:
             raise RuntimeError(f"Retired field assets in Pages source (#79): {rel}")
+
+    def check_file(path: str, rel: str) -> None:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError(f"Non-regular file in Pages source: {rel}")
+        if info.st_nlink > 1:
+            raise RuntimeError(f"Hard-linked file in Pages source would copy its other name: {rel}")
 
     for fname in PUBLIC_PAGES_FILES:
         src = os.path.join(SITE, fname)
         if os.path.islink(src) or not os.path.isfile(src):
             raise RuntimeError(f"Allow-listed Pages file missing or a symlink: {fname}")
         check(fname)
+        check_file(src, fname)
     for dname in PUBLIC_PAGES_DIRS:
         src = os.path.join(SITE, dname)
         if os.path.islink(src) or not os.path.isdir(src):
             raise RuntimeError(f"Allow-listed Pages directory missing or a symlink: {dname}")
         check(dname)
         for dirpath, dirnames, filenames in os.walk(src):
-            for name in dirnames + filenames:
+            for name in dirnames:
                 path = os.path.join(dirpath, name)
                 rel = os.path.relpath(path, SITE)
                 if os.path.islink(path):
                     raise RuntimeError(f"Symlink in Pages source would copy its target: {rel}")
                 check(rel)
+            for name in filenames:
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, SITE)
+                if os.path.islink(path):
+                    raise RuntimeError(f"Symlink in Pages source would copy its target: {rel}")
+                check(rel)
+                check_file(path, rel)
+
+
+def _check_write_destination(path: str) -> None:
+    """Refuse to write through a symlink or onto a non-regular file.
+
+    The sync step writes `site/seed-manifest.json` and copies the shader
+    before staging runs, so the staging symlink check cannot protect a
+    write destination. A missing destination is fine; it is created.
+    """
+    if os.path.lexists(path) and (os.path.islink(path) or not os.path.isfile(path)):
+        raise RuntimeError(f"Refusing to write through a symlink or non-regular file: {path}")
 
 
 def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
@@ -139,6 +191,8 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
 def sync_docs_seed() -> Dict[str, Any]:
     from weft.runtime.telemetry.harvester import harvest_moissanite_telemetry
 
+    _check_write_destination(os.path.join(SITE, "seed-manifest.json"))
+    _check_write_destination(os.path.join(AYWA_WEB_SHADERS, "dashboard_layout.wgsl"))
     os.makedirs(AYWA_WEB_DATA, exist_ok=True)
     os.makedirs(AYWA_WEB_SHADERS, exist_ok=True)
     harvest_moissanite_telemetry(AYWA_WEB_DATA, live=False)
