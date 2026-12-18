@@ -75,6 +75,7 @@ jobs:
         run: python3 -m unittest discover -s studies/expedition-weft-t5-verifier -p 'test_weft_t5_cross_oracle_audit.py'
       - name: Core and Mac runtime self-tests
         run: |
+          python3 -m unittest discover -s weft/runtime/core -p test_selftest.py
           python3 weft/runtime/core/selftest.py
           python3 weft/runtime/mac/darwin_sysctl.py
           python3 weft/runtime/mac/metal_loom.py
