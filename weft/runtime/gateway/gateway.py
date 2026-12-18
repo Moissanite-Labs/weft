@@ -31,6 +31,7 @@ from .keccak256 import keccak256_hex
 
 ZERO_ADDRESS: str = "0x" + "0" * 40
 ZERO_BYTES32: str = "0x" + "0" * 64
+MAX_UINT256: int = 2**256 - 1
 
 EVENT_SIGNATURES: Dict[str, str] = {
     "ProvenanceRegistered": "ProvenanceRegistered(bytes32,address,bytes32)",
@@ -67,10 +68,34 @@ def _is_zero_hash(value: object) -> bool:
     return stripped == "" or stripped.lower() == ZERO_BYTES32
 
 
-def _require_non_negative_int(value: object, error_message: str) -> int:
-    if type(value) is not int or value < 0:
+def _require_uint256(value: object, error_message: str) -> int:
+    """Return value when it fits a Solidity uint256, else raise.
+
+    The contracts revert on checked-arithmetic overflow, so an amount the
+    chain cannot hold is refused here instead of stored past the maximum.
+    """
+    if type(value) is not int or value < 0 or value > MAX_UINT256:
         raise ValueError(error_message)
     return value
+
+
+def _cleaned_state_map(value: object, name: str) -> Dict[str, object]:
+    """Return a state mapping with stripped string keys, or raise.
+
+    Two keys that differ only by padding name the same identity in every
+    method, so a mapping holding both is refused rather than merged.
+    """
+    if type(value) is not dict:
+        raise TypeError(f"{name} must be a dict")
+    cleaned: Dict[str, object] = {}
+    for key, entry in value.items():
+        cleaned_key = _clean_identity(key)
+        if not cleaned_key:
+            raise ValueError(f"ASL_ERROR: INVALID_{name.upper()}_KEY")
+        if cleaned_key in cleaned:
+            raise ValueError(f"ASL_ERROR: DUPLICATE_{name.upper()}_KEY")
+        cleaned[cleaned_key] = entry
+    return cleaned
 
 
 def _require_finite_non_negative_tension(tension: object) -> float:
@@ -118,6 +143,52 @@ def load_gateway_private_key(env_var: str = "WEFT_GATEWAY_PRIVATE_KEY") -> Optio
     return val if val else None
 
 
+def _validate_dispute_fields(record: "StructuralDisputeRecord") -> None:
+    """Refuse a dispute record whose fields disagree with each other.
+
+    Runs at construction and again when a simulator takes restored
+    disputes, since a record can be mutated between the two.
+    """
+    if type(record.dispute_id) is not int or record.dispute_id < 1:
+        raise ValueError("ASL_ERROR: INVALID_DISPUTE_ID")
+    for field_name, error in (
+        ("reporting_harness", "ASL_ERROR: INVALID_HARNESS_ADDRESS"),
+        ("rogue_swarm", "ASL_ERROR: INVALID_SWARM_ADDRESS"),
+    ):
+        cleaned = _clean_identity(getattr(record, field_name))
+        if not cleaned or _is_zero_address(cleaned):
+            raise ValueError(error)
+        setattr(record, field_name, cleaned)
+    cleaned_hash = _clean_identity(record.corrupted_weight_hash)
+    if not cleaned_hash or _is_zero_hash(cleaned_hash):
+        raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+    record.corrupted_weight_hash = cleaned_hash
+    record.tension_telemetry = _require_finite_non_negative_tension(
+        record.tension_telemetry
+    )
+    if type(record.adjudicated) is not bool:
+        raise TypeError("adjudicated must be a bool")
+    if record.confirmed_malicious is not None and type(
+        record.confirmed_malicious
+    ) is not bool:
+        raise TypeError("confirmed_malicious must be a bool or None")
+    if record.recipient is not None:
+        cleaned_recipient = _clean_identity(record.recipient)
+        if not cleaned_recipient or _is_zero_address(cleaned_recipient):
+            raise ValueError("ASL_ERROR: INVALID_RECIPIENT_ADDRESS")
+        record.recipient = cleaned_recipient
+    if not record.adjudicated:
+        consistent = record.confirmed_malicious is None and record.recipient is None
+    elif record.confirmed_malicious is True:
+        consistent = record.recipient is not None
+    elif record.confirmed_malicious is False:
+        consistent = record.recipient is None
+    else:
+        consistent = False
+    if not consistent:
+        raise ValueError("ASL_ERROR: INVALID_DISPUTE_RECORD")
+
+
 @dataclass
 class StructuralDisputeRecord:
     dispute_id: int
@@ -128,6 +199,9 @@ class StructuralDisputeRecord:
     adjudicated: bool = False
     confirmed_malicious: Optional[bool] = None
     recipient: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        _validate_dispute_fields(self)
 
 
 @dataclass
@@ -160,17 +234,86 @@ class LedgerTriadSimulator:
             raise TypeError("enforce_independent_adjudicator must be a bool")
         if type(self.max_lineage_depth) is not int or self.max_lineage_depth < 1:
             raise ValueError("ASL_ERROR: INVALID_MAX_LINEAGE_DEPTH")
-        _require_non_negative_int(
-            self.critical_fraction_penalty, "ASL_ERROR: INVALID_PENALTY"
-        )
-        _require_non_negative_int(
-            self.total_supply, "ASL_ERROR: INVALID_TOTAL_SUPPLY"
-        )
+        _require_uint256(self.critical_fraction_penalty, "ASL_ERROR: INVALID_PENALTY")
+        _require_uint256(self.total_supply, "ASL_ERROR: INVALID_TOTAL_SUPPLY")
+        self._validate_restored_state()
         self.balances[self.governor_core] = self.total_supply
-        if type(self.disputes) is dict:
-            existing = [key for key in self.disputes if type(key) is int]
-            if existing:
-                self._next_dispute_id = max(existing) + 1
+        if self.disputes:
+            self._next_dispute_id = max(self.disputes) + 1
+
+    def _validate_restored_state(self) -> None:
+        """Check constructor state against the rules the methods enforce.
+
+        Restored state is the one path that can put a string authorization,
+        a negative balance, or a lineage cycle into the simulator without
+        a method call, so it gets the same checks here.
+        """
+        balances = _cleaned_state_map(self.balances, "balances")
+        for address, balance in balances.items():
+            if _is_zero_address(address):
+                raise ValueError("ASL_ERROR: INVALID_BALANCE_ADDRESS")
+            _require_uint256(balance, "ASL_ERROR: INVALID_BALANCE")
+        self.balances = balances  # type: ignore[assignment]
+
+        authorized = _cleaned_state_map(
+            self.authorized_harnesses, "authorized_harnesses"
+        )
+        for harness, flag in authorized.items():
+            if _is_zero_address(harness):
+                raise ValueError("ASL_ERROR: INVALID_HARNESS_ADDRESS")
+            if type(flag) is not bool:
+                raise TypeError("authorized must be a bool")
+        self.authorized_harnesses = authorized  # type: ignore[assignment]
+
+        registries = _cleaned_state_map(self.registries, "registries")
+        for weight_hash, creator in registries.items():
+            if _is_zero_hash(weight_hash):
+                raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+            cleaned_creator = _clean_identity(creator)
+            if not cleaned_creator or _is_zero_address(cleaned_creator):
+                raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
+            registries[weight_hash] = cleaned_creator
+        self.registries = registries  # type: ignore[assignment]
+
+        lineage = _cleaned_state_map(self.lineage_dag, "lineage_dag")
+        for child_hash, parent in lineage.items():
+            cleaned_parent = _clean_identity(parent)
+            if _is_zero_hash(child_hash) or not cleaned_parent or _is_zero_hash(
+                cleaned_parent
+            ):
+                raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
+            if child_hash == cleaned_parent:
+                raise ValueError("ASL_ERROR: SELF_SPLICE_FORBIDDEN")
+            if cleaned_parent not in registries and cleaned_parent not in lineage:
+                raise ValueError("ASL_ERROR: PARENT_GENOTYPE_NONEXISTENT")
+            lineage[child_hash] = cleaned_parent
+        for child_hash in lineage:
+            seen = set()
+            cursor: Optional[str] = child_hash
+            while cursor is not None and cursor in lineage:
+                if cursor in seen:
+                    raise ValueError("ASL_ERROR: LINEAGE_CYCLE_DETECTED")
+                seen.add(cursor)
+                if len(seen) >= self.max_lineage_depth:
+                    raise ValueError("ASL_ERROR: MAX_LINEAGE_DEPTH_EXCEEDED")
+                cursor = lineage[cursor]  # type: ignore[assignment]
+        self.lineage_dag = lineage  # type: ignore[assignment]
+
+        if type(self.disputes) is not dict:
+            raise TypeError("disputes must be a dict")
+        for dispute_id, record in self.disputes.items():
+            if type(dispute_id) is not int or dispute_id < 1:
+                raise ValueError("ASL_ERROR: INVALID_DISPUTE_ID")
+            if type(record) is not StructuralDisputeRecord:
+                raise TypeError("disputes must hold StructuralDisputeRecord values")
+            _validate_dispute_fields(record)
+            if record.dispute_id != dispute_id:
+                raise ValueError("ASL_ERROR: INVALID_DISPUTE_RECORD")
+
+        if type(self.event_log) is not list or any(
+            type(entry) is not dict for entry in self.event_log
+        ):
+            raise TypeError("event_log must be a list of dicts")
 
     def allocate_metabolic_seed(self, caller: str, recipient: str, amount: int) -> None:
         caller = _clean_identity(caller) or ""
@@ -179,7 +322,12 @@ class LedgerTriadSimulator:
             raise PermissionError("ASL_ERROR: ONLY_TECHNICAL_WEAVER_ALLOWED")
         if _is_zero_address(recipient):
             raise ValueError("ASL_ERROR: MINT_TO_ZERO_ADDRESS")
-        _require_non_negative_int(amount, "ASL_ERROR: INVALID_AMOUNT")
+        _require_uint256(amount, "ASL_ERROR: INVALID_AMOUNT")
+        if (
+            self.total_supply + amount > MAX_UINT256
+            or self.balances.get(recipient, 0) + amount > MAX_UINT256
+        ):
+            raise ValueError("ASL_ERROR: UINT256_OVERFLOW")
         self.total_supply += amount
         self.balances[recipient] = self.balances.get(recipient, 0) + amount
 
@@ -286,13 +434,21 @@ class LedgerTriadSimulator:
             raise ValueError("ASL_ERROR: INVALID_CREATOR_ADDRESS")
         if _is_zero_hash(weight_hash):
             raise ValueError("ASL_ERROR: INVALID_WEIGHT_HASH")
-        _require_non_negative_int(value, "ASL_ERROR: INVALID_AMOUNT")
+        _require_uint256(value, "ASL_ERROR: INVALID_AMOUNT")
         if self.balances.get(swarm, 0) < value:
             raise ValueError("ASL_ERROR: SWARM_METABOLICALLY_STARVED")
         split = compute_royalty_split(value)
         creator_share, burn_share = split["weaver_wei"], split["upstream_wei"]
-        self.balances[swarm] = self.balances.get(swarm, 0) - value
-        self.balances[creator] = self.balances.get(creator, 0) + creator_share
+        new_swarm_balance = self.balances.get(swarm, 0) - value
+        new_creator_balance = (
+            new_swarm_balance + creator_share
+            if creator == swarm
+            else self.balances.get(creator, 0) + creator_share
+        )
+        if new_creator_balance > MAX_UINT256:
+            raise ValueError("ASL_ERROR: UINT256_OVERFLOW")
+        self.balances[swarm] = new_swarm_balance
+        self.balances[creator] = new_creator_balance
         self.total_supply -= burn_share
         self.event_log.append(
             {
@@ -375,11 +531,20 @@ class LedgerTriadSimulator:
             recipient = creator if creator else dispute.reporting_harness
             if self.balances.get(dispute.rogue_swarm, 0) < self.critical_fraction_penalty:
                 raise ValueError("ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE")
-            # Commit all state mutations only after every revert condition passes (#44).
-            self.balances[dispute.rogue_swarm] = (
-                self.balances.get(dispute.rogue_swarm, 0) - self.critical_fraction_penalty
+            new_rogue_balance = (
+                self.balances.get(dispute.rogue_swarm, 0)
+                - self.critical_fraction_penalty
             )
-            self.balances[recipient] = self.balances.get(recipient, 0) + self.critical_fraction_penalty
+            new_recipient_balance = (
+                new_rogue_balance + self.critical_fraction_penalty
+                if recipient == dispute.rogue_swarm
+                else self.balances.get(recipient, 0) + self.critical_fraction_penalty
+            )
+            if new_recipient_balance > MAX_UINT256:
+                raise ValueError("ASL_ERROR: UINT256_OVERFLOW")
+            # Commit all state mutations only after every revert condition passes (#44).
+            self.balances[dispute.rogue_swarm] = new_rogue_balance
+            self.balances[recipient] = new_recipient_balance
             dispute.adjudicated = True
             dispute.confirmed_malicious = True
             dispute.recipient = recipient
