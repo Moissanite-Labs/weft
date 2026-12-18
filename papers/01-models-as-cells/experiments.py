@@ -405,11 +405,50 @@ def compare(a, b, path="") -> list[str]:
         if len(a) != len(b):
             return [f"{path}: length {len(a)} != {len(b)}"]
         return [d for i, (x, y) in enumerate(zip(a, b)) for d in compare(x, y, f"{path}[{i}]")]
-    if isinstance(a, bool) or isinstance(b, bool) or not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+    if isinstance(a, bool) or isinstance(b, bool):
+        # A boolean is not a count: True must not match 1.
+        return [] if type(a) is type(b) and a == b else [f"{path}: {a!r} != {b!r}"]
+    if isinstance(a, int) and isinstance(b, int):
+        # Counts are exact. The float tolerance below must not cover them.
+        return [] if a == b else [f"{path}: {a} != {b}"]
+    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
         return [] if a == b else [f"{path}: {a!r} != {b!r}"]
     if math.isclose(a, b, rel_tol=1e-4, abs_tol=1e-5):
         return []
     return [f"{path}: {a} != {b}"]
+
+
+def load_baseline(path: Path) -> dict:
+    """Read the committed results file the check compares against.
+
+    Raises ValueError with a named message when the file is missing, is not
+    one JSON object, repeats a key, or carries a NaN or Infinity constant.
+    Called before any experiment runs, so a bad baseline fails at once.
+    """
+    def no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"Baseline file {path} repeats the key {key!r}")
+            out[key] = value
+        return out
+
+    def no_constants(name):
+        raise ValueError(f"Baseline file {path} carries the constant {name}")
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Baseline file {path} cannot be read: {exc.strerror or exc}") from exc
+    try:
+        data = json.loads(text, object_pairs_hook=no_duplicates, parse_constant=no_constants)
+    except ValueError as exc:
+        if str(exc).startswith("Baseline file"):
+            raise
+        raise ValueError(f"Baseline file {path} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Baseline file {path} must hold one JSON object")
+    return data
 
 
 def main() -> None:
@@ -431,6 +470,13 @@ def main() -> None:
     device = torch.device(args.device)
     target_out = args.out or (HERE / ("results-mps-m1.json" if args.device == "mps" else "results.json"))
 
+    committed = None
+    if args.check:
+        try:
+            committed = load_baseline(target_out)
+        except ValueError as exc:
+            sys.exit(str(exc))
+
     e1 = e1_compared_sizes(device)
     e2 = e2_plasm_cycles(device)
     e3 = e3_watermark(device)
@@ -451,9 +497,6 @@ def main() -> None:
     }
 
     if args.check:
-        if not target_out.exists():
-            sys.exit(f"Baseline file {target_out} not found")
-        committed = json.loads(target_out.read_text(encoding="utf-8"))
         diffs = compare(json.loads(json.dumps(out)), committed)
         for d in diffs[:50]:
             print(f"DIFF {d}", file=sys.stderr)
