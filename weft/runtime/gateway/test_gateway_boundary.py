@@ -9,6 +9,7 @@ from unittest import mock
 from weft.runtime.gateway.gateway import (
     ZERO_BYTES32,
     LedgerTriadSimulator,
+    StructuralDisputeRecord,
     load_gateway_private_key,
     validate_rpc_endpoint,
 )
@@ -131,11 +132,17 @@ class DisputeIdBoundaryTests(unittest.TestCase):
         self.assertEqual(sim.report_tension_fracture("0xH", "0xRogue", "0xW", 91.0), 2)
 
     def test_existing_record_is_not_overwritten(self) -> None:
-        sentinel = object()
-        sim = self._funded_sim(disputes={2: sentinel})
+        existing = StructuralDisputeRecord(
+            dispute_id=2,
+            reporting_harness="0xH",
+            rogue_swarm="0xRogue",
+            corrupted_weight_hash="0xW",
+            tension_telemetry=90.0,
+        )
+        sim = self._funded_sim(disputes={2: existing})
         dispute_id = sim.report_tension_fracture("0xH", "0xRogue", "0xW", 90.0)
         self.assertEqual(dispute_id, 3)
-        self.assertIs(sim.disputes[2], sentinel)
+        self.assertIs(sim.disputes[2], existing)
 
     def test_removed_id_is_not_reused(self) -> None:
         sim = self._funded_sim()

@@ -2,6 +2,7 @@
 from .gateway import (
     EVENT_SIGNATURES,
     EVENT_TOPIC_HASHES,
+    MAX_UINT256,
     LedgerTriadSimulator,
     StructuralDisputeRecord,
     load_gateway_private_key,
@@ -12,6 +13,7 @@ from .keccak256 import keccak256, keccak256_hex
 __all__ = [
     "EVENT_SIGNATURES",
     "EVENT_TOPIC_HASHES",
+    "MAX_UINT256",
     "LedgerTriadSimulator",
     "StructuralDisputeRecord",
     "keccak256",
