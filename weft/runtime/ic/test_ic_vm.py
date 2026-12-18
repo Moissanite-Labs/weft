@@ -412,5 +412,109 @@ class TestVerifyExecution(unittest.TestCase):
         self.assertEqual(res["commitment"]["reductions_executed"], 0)
 
 
+class TestStepRecordBoundary(unittest.TestCase):
+    """#384: step fields are checked exactly, and bad arguments fail early."""
+
+    def con_record(self):
+        vm, a, b = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)
+        initial = vm.snapshot_initial_graph()
+        vm.normalize()
+        return initial, vm.compute_execution_commitment(), serialize_graph_bcp(vm)
+
+    def test_extra_step_field_fails_everywhere(self) -> None:
+        initial, record, final = self.con_record()
+        steps = [dict(record["steps"][0], note="forged")]
+        res = verify_execution(initial, steps, final)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertEqual(res["first_failing_step"], 1)
+        self.assertEqual(verify_execution_record(initial, {**record, "steps": steps})["status"], "FAIL")
+        with self.assertRaises(ValueError):
+            replay_execution(initial, steps)
+
+    def test_valve_inputs_on_non_valve_step_fail(self) -> None:
+        initial, record, final = self.con_record()
+        for fields in (
+            {"tension": "high", "metabolic_budget": 5.0},
+            {"tension": 10.0, "metabolic_budget": -5.0},
+            {"tension": 10.0},
+            {"metabolic_budget": 5.0},
+            {"tension": True, "metabolic_budget": 5.0},
+            {"tension": float("nan"), "metabolic_budget": 5.0},
+        ):
+            with self.subTest(fields=fields):
+                steps = [dict(record["steps"][0], **fields)]
+                res = verify_execution(initial, steps, final)
+                self.assertEqual(res["status"], "FAIL")
+                self.assertEqual(res["first_failing_step"], 1)
+                self.assertEqual(
+                    verify_execution_record(initial, {**record, "steps": steps})["status"], "FAIL"
+                )
+                with self.assertRaises(ValueError):
+                    replay_execution(initial, steps)
+
+    def test_valid_valve_record_still_verifies(self) -> None:
+        vm, v, c = pair(FlatCombinatorVM.VLV, FlatCombinatorVM.CON)
+        initial = vm.snapshot_initial_graph()
+        self.assertEqual(vm.normalize(tension=10.0, metabolic_budget=5.0), 1)
+        record = vm.compute_execution_commitment()
+        self.assertEqual(record["steps"][0]["tension"], 10.0)
+        self.assertEqual(verify_execution_record(initial, record)["status"], "PASS")
+        self.assertEqual(
+            verify_execution(initial, record["steps"], serialize_graph_bcp(vm))["status"], "PASS"
+        )
+        # A different valve input is a different execution. The record hash
+        # binds the recorded inputs, so the forged record fails.
+        forged = [dict(record["steps"][0], tension=11.0)]
+        self.assertEqual(
+            verify_execution_record(initial, {**record, "steps": forged})["status"], "FAIL"
+        )
+
+    def test_verify_record_bad_containers_return_fail(self) -> None:
+        initial, record, _final = self.con_record()
+        for bad_record in (None, [], "record"):
+            with self.subTest(record=bad_record):
+                self.assertEqual(verify_execution_record(initial, bad_record)["status"], "FAIL")
+        for bad_initial in (None, "abc", 12):
+            with self.subTest(initial=bad_initial):
+                self.assertEqual(verify_execution_record(bad_initial, record)["status"], "FAIL")
+
+    def test_verify_execution_strict_and_final_types(self) -> None:
+        initial, record, final = self.con_record()
+        for strict in ("false", 0, 1, None):
+            with self.subTest(strict=strict):
+                res = verify_execution(initial, record["steps"], final, strict=strict)
+                self.assertEqual(res["status"], "FAIL")
+                self.assertIn("strict", res["reasons"][0])
+        res = verify_execution(initial, record["steps"], "abc")
+        self.assertEqual(res["status"], "FAIL")
+        self.assertIn("final_bcp must be bytes", res["reasons"][0])
+
+    def test_normalize_rejects_bad_arguments_before_reducing(self) -> None:
+        vm, a, b = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)
+        with self.assertRaises(ValueError):
+            vm.normalize(max_steps=-1)
+        with self.assertRaises(TypeError):
+            vm.normalize(bogus=1)
+        with self.assertRaises(ValueError):
+            vm.normalize(tension="high")
+        self.assertEqual(vm.live_nodes(), [a, b])
+        self.assertEqual(vm.reductions, 0)
+        empty = FlatCombinatorVM(capacity=4)
+        with self.assertRaises(TypeError):
+            empty.normalize(bogus=1)
+        with self.assertRaises(ValueError):
+            empty.normalize(metabolic_budget=None)
+
+    def test_interact_checks_valve_inputs_on_every_pair(self) -> None:
+        vm, a, b = pair(FlatCombinatorVM.CON, FlatCombinatorVM.CON)
+        with self.assertRaises(ValueError):
+            vm.interact(a, b, tension="high")
+        with self.assertRaises(ValueError):
+            vm.interact(a, b, metabolic_budget=None)
+        self.assertEqual(vm.live_nodes(), [a, b])
+        self.assertIn("ANNIHILATE", vm.interact(a, b, tension=10.0, metabolic_budget=5.0))
+        self.assertNotIn("tension", vm.trace_log[0])
+
+
 if __name__ == "__main__":
     unittest.main()
