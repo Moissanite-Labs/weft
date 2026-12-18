@@ -18,7 +18,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -71,7 +70,7 @@ def check() -> list[str]:
         manifest = json.loads(
             MANIFEST.read_text(), object_pairs_hook=object_without_duplicates
         )
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return errors + [f"cannot read site/VENDORED.json: {exc}"]
 
     if not isinstance(manifest, dict) or not isinstance(manifest.get("sources"), dict):
@@ -129,9 +128,15 @@ def check() -> list[str]:
                 )
                 continue
             local = SITE / expected_path
-            if not local.is_file():
+            if local.is_symlink() or not local.is_file():
                 errors.append(f"missing vendored file site/{expected_path} (from {name}:{upstream})")
-            elif sha256(local) != digest:
+                continue
+            try:
+                actual = sha256(local)
+            except OSError as exc:
+                errors.append(f"cannot read vendored file site/{expected_path}: {exc}")
+                continue
+            if actual != digest:
                 errors.append(
                     f"site/{expected_path} differs from {name}:{upstream}@{commit[:12]}; "
                     "change it upstream, then run scripts/vendor.py"
@@ -139,22 +144,96 @@ def check() -> list[str]:
     return errors
 
 
+def _symlink_component(base: Path, rel: str) -> str | None:
+    """First component of base/rel that is a symlink, as a relative path."""
+    current = base
+    walked = []
+    for part in Path(rel).parts:
+        current = current / part
+        walked.append(part)
+        if current.is_symlink():
+            return "/".join(walked)
+    return None
+
+
+def _load_manifest_for_update() -> dict:
+    if not MANIFEST.exists():
+        return {"sources": {}}
+    if MANIFEST.is_symlink() or not MANIFEST.is_file():
+        raise SystemExit("site/VENDORED.json is not a regular file")
+    try:
+        manifest = json.loads(MANIFEST.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read site/VENDORED.json: {exc}") from exc
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("sources", {}), dict):
+        raise SystemExit("site/VENDORED.json must contain a sources object")
+    manifest.setdefault("sources", {})
+    return manifest
+
+
 def vendor(checkouts: dict[str, Path]) -> dict:
-    manifest = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {"sources": {}}
-    manifest["note"] = "Files copied from sibling repositories. Do not edit here; see scripts/vendor.py."
+    # Validate everything and read every source byte before writing
+    # anything, so a refused run leaves site/ and the manifest as they
+    # were. The manifest records a commit, so the vendored paths in the
+    # checkout must be clean: dirty bytes are not bytes that commit
+    # contains. Symlinks are refused on both sides rather than followed.
+    manifest = _load_manifest_for_update()
+    staged = []  # (destination, bytes)
+    records = {}
     for name, checkout in checkouts.items():
+        if name not in SOURCES:
+            raise SystemExit(f"unknown source {name}")
         spec = SOURCES[name]
-        commit = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"]).decode().strip()
+        checkout = Path(checkout)
+        if checkout.is_symlink() or not checkout.is_dir():
+            raise SystemExit(f"{name}: {checkout} is not a checkout directory")
+        try:
+            commit = subprocess.check_output(
+                ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                stderr=subprocess.DEVNULL,
+            ).decode().strip()
+            status = subprocess.check_output(
+                ["git", "-C", str(checkout), "status", "--porcelain", "--", *spec["files"]],
+                stderr=subprocess.DEVNULL,
+            ).decode()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise SystemExit(f"{name}: cannot read git state in {checkout}: {exc}") from exc
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+            raise SystemExit(f"{name}: HEAD in {checkout} is not a full hex commit")
+        if status.strip():
+            dirty = ", ".join(line[3:] for line in status.splitlines() if line.strip())
+            raise SystemExit(
+                f"{name}: vendored paths are not clean in {checkout}: {dirty}; "
+                "commit or restore them first"
+            )
         files = {}
         for upstream, local in spec["files"].items():
+            link = _symlink_component(checkout, upstream)
+            if link is not None:
+                raise SystemExit(f"{name}: {link} in {checkout} is a symlink")
             src = checkout / upstream
             if not src.is_file():
                 raise SystemExit(f"{name}: missing {upstream} in {checkout}")
+            link = _symlink_component(SITE, local)
+            if link is not None:
+                raise SystemExit(f"site/{link} is a symlink")
             dst = SITE / local
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dst)
-            files[upstream] = {"path": local, "sha256": sha256(dst)}
-        manifest["sources"][name] = {"repository": spec["repository"], "commit": commit, "files": files}
+            if dst.exists() and not dst.is_file():
+                raise SystemExit(f"site/{local} exists and is not a file")
+            try:
+                data = src.read_bytes()
+            except OSError as exc:
+                raise SystemExit(f"{name}: cannot read {upstream} in {checkout}: {exc}") from exc
+            staged.append((dst, data))
+            files[upstream] = {"path": local, "sha256": hashlib.sha256(data).hexdigest()}
+        records[name] = {"repository": spec["repository"], "commit": commit, "files": files}
+
+    for dst, data in staged:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+    manifest["note"] = "Files copied from sibling repositories. Do not edit here; see scripts/vendor.py."
+    manifest["sources"].update(records)
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
