@@ -57,6 +57,8 @@ def require_cond(cond: bool, code: str, detail: str) -> None:
 
 def alpha_skeleton_sha256(source: str) -> str:
     """Alpha-normalized AST structural digest (variable-rename invariant)."""
+    if not isinstance(source, str):
+        raise TypeError(f"alpha_skeleton_sha256 source must be str, got {type(source).__name__}")
     tree = ast.parse(source)
     mapping: Dict[str, str] = {}
 
@@ -81,9 +83,68 @@ def alpha_skeleton_sha256(source: str) -> str:
             self.generic_visit(node)
             return node
 
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+            node.name = canon(node.name)
+            node.returns = None
+            self.generic_visit(node)
+            return node
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
+            node.name = canon(node.name)
+            self.generic_visit(node)
+            return node
+
+        def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+            if node.name is not None:
+                node.name = canon(node.name)
+            self.generic_visit(node)
+            return node
+
+        def visit_Global(self, node: ast.Global) -> ast.AST:
+            node.names = [canon(name) for name in node.names]
+            return node
+
+        def visit_Nonlocal(self, node: ast.Nonlocal) -> ast.AST:
+            node.names = [canon(name) for name in node.names]
+            return node
+
     norm = _AlphaRenamer().visit(tree)
     dumped = ast.dump(norm, include_attributes=False)
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
+
+
+def imported_top_level_modules(source: str) -> set:
+    """Top-level module of every import in the source, read from the tree.
+
+    Covers `import x.y`, `from x.y import z`, relative `from . import z`
+    (the imported name itself), and a constant-string `__import__("x.y")`
+    or `import_module("x.y")` call. Comments and strings do not count.
+    """
+    if not isinstance(source, str):
+        raise TypeError(
+            f"imported_top_level_modules source must be str, got {type(source).__name__}"
+        )
+    roots = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                roots.add(alias.name.split(".", 1)[0])
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                roots.add(node.module.split(".", 1)[0])
+            else:
+                for alias in node.names:
+                    roots.add(alias.name.split(".", 1)[0])
+        elif isinstance(node, ast.Call) and node.args:
+            func = node.func
+            is_dynamic = (isinstance(func, ast.Name) and func.id == "__import__") or (
+                isinstance(func, ast.Attribute) and func.attr == "import_module"
+            )
+            first = node.args[0]
+            if is_dynamic and isinstance(first, ast.Constant) and isinstance(first.value, str):
+                roots.add(first.value.lstrip(".").split(".", 1)[0])
+    roots.discard("")
+    return roots
 
 
 def _verify_vm_run_against_clean_room(
@@ -403,8 +464,8 @@ def run_all() -> Dict[str, Any]:
             "distinct_alpha_skeletons": True,
             "weft_ic_vm_skeleton_sha256_16": skel_weft[:16],
             "clean_room_skeleton_sha256_16": skel_clean[:16],
-            "clean_room_zero_numpy": ("numpy" not in clean_src.split("def ", 1)[1]),
-            "clean_room_zero_weft_imports": ("from weft" not in clean_src and "import weft" not in clean_src),
+            "clean_room_zero_numpy": ("numpy" not in imported_top_level_modules(clean_src)),
+            "clean_room_zero_weft_imports": ("weft" not in imported_top_level_modules(clean_src)),
         },
         "cross_oracle_differential": diff_rep,
         "upstream_tomography_findings": tomo,
