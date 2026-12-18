@@ -64,6 +64,7 @@ jobs:
           python3 weft/runtime/aywa/site_selftest.py
       - name: Core and Mac runtime self-tests
         run: |
+          python3 -m unittest discover -s weft/runtime/core -p test_selftest.py
           python3 weft/runtime/core/selftest.py
           python3 weft/runtime/mac/darwin_sysctl.py
           python3 weft/runtime/mac/metal_loom.py

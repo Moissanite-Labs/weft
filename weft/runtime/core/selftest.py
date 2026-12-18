@@ -10,6 +10,7 @@ Exercises:
 
 import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
@@ -48,7 +49,12 @@ def run_weight_safety_checks():
         "compared_sizes_trap_would_hide_move": compared_sizes_would_pass and baseline_distance == 200.0,
         "uses_baseline_distance_not_compared_sizes": trap["baseline_distance"] == 200.0 and trap["compared_sizes"] == 0.0,
         "status": "PASS"
-        if (compared_sizes_would_pass and baseline_distance == 200.0 and trap["baseline_distance"] == 200.0)
+        if (
+            compared_sizes_would_pass
+            and baseline_distance == 200.0
+            and trap["baseline_distance"] == 200.0
+            and trap["compared_sizes"] == 0.0
+        )
         else "FAIL",
     })
 
@@ -120,46 +126,137 @@ def run_pages_seed_selftest():
     return mod.run_site_selftest()
 
 
-def main():
-    safety_res = run_weight_safety_checks()
-    plasm_res = run_plasm_cycle(cycles=3)
-    ic_res = run_ic_verification()
-    # Write harvester output to a throwaway directory so a test run never
-    # rewrites tracked files (moissanite_telemetry.json/.bin, telemetry.jsonl).
-    with tempfile.TemporaryDirectory(prefix="weft-selftest-") as scratch:
-        moiss_res = harvest_moissanite_telemetry(scratch)
-    hw_res = read_darwin_hardware_metrics()
 
+def _json_shape_error(value, path="result"):
+    """Name the first value strict JSON cannot hold, or None."""
+    if value is None or isinstance(value, (bool, str)):
+        return None
+    if isinstance(value, int):
+        return None
+    if isinstance(value, float):
+        return None if math.isfinite(value) else f"{path} is not finite: {value!r}"
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            error = _json_shape_error(item, f"{path}[{index}]")
+            if error is not None:
+                return error
+        return None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                return f"{path} has a non-string key: {key!r}"
+            error = _json_shape_error(item, f"{path}.{key}")
+            if error is not None:
+                return error
+        return None
+    return f"{path} is not JSON data: {type(value).__name__}"
+
+
+def _run_section(name, run):
+    """Run one section. A raise or a malformed result is a FAIL section,
+    so the remaining sections still run and the summary still prints."""
     try:
-        pages_res = run_pages_seed_selftest()
+        result = run()
     except Exception as exc:
-        pages_res = {"status": "FAIL", "error": str(exc)}
+        return {"status": "FAIL", "error": f"{name} raised {type(exc).__name__}: {exc}"}
+    if not isinstance(result, dict):
+        return {
+            "status": "FAIL",
+            "error": f"{name} returned {type(result).__name__}, expected a dict with a status",
+        }
+    if result.get("status") not in ("PASS", "FAIL"):
+        return {
+            "status": "FAIL",
+            "error": f"{name} returned status {result.get('status')!r}, expected PASS or FAIL",
+        }
+    error = _json_shape_error(result)
+    if error is not None:
+        return {"status": "FAIL", "error": f"{name} {error}"}
+    return result
 
-    overall = all(
-        x == "PASS"
-        for x in [
-            safety_res["status"],
-            plasm_res["status"],
-            ic_res["status"],
-            pages_res["status"],
-        ]
+
+def _telemetry_section():
+    """Harvest telemetry and hardware, checking the fields the summary
+    prints. Returns (section, ok). A valid section keeps the shape the
+    summary has always printed."""
+    try:
+        # Write harvester output to a throwaway directory so a test run never
+        # rewrites tracked files (moissanite_telemetry.json/.bin, telemetry.jsonl).
+        with tempfile.TemporaryDirectory(prefix="weft-selftest-") as scratch:
+            moiss_res = harvest_moissanite_telemetry(scratch)
+        hw_res = read_darwin_hardware_metrics()
+    except Exception as exc:
+        return {"status": "FAIL", "error": f"telemetry raised {type(exc).__name__}: {exc}"}, False
+    if not isinstance(moiss_res, dict):
+        return {"status": "FAIL", "error": "telemetry harvest returned "
+                f"{type(moiss_res).__name__}, expected a dict"}, False
+    active_nodes = moiss_res.get("active_nodes")
+    org_tension = moiss_res.get("org_tension")
+    gini_index = moiss_res.get("gini_index")
+    binary_frame_bytes = moiss_res.get("binary_frame_bytes")
+    problems = []
+    if isinstance(active_nodes, bool) or not isinstance(active_nodes, int) or active_nodes < 0:
+        problems.append(f"active_nodes is {active_nodes!r}, expected a non-negative integer")
+    if isinstance(org_tension, bool) or not isinstance(org_tension, (int, float)) \
+            or not math.isfinite(org_tension):
+        problems.append(f"org_tension is {org_tension!r}, expected a finite number")
+    if isinstance(gini_index, bool) or not isinstance(gini_index, (int, float)) \
+            or not math.isfinite(gini_index) or not 0.0 <= gini_index <= 1.0:
+        problems.append(f"gini_index is {gini_index!r}, expected a finite number from 0 to 1")
+    if isinstance(binary_frame_bytes, bool) or binary_frame_bytes != 64:
+        problems.append(f"binary_frame_bytes is {binary_frame_bytes!r}, expected 64")
+    if not isinstance(hw_res, dict):
+        problems.append(f"darwin_hardware is {type(hw_res).__name__}, expected a dict")
+    else:
+        error = _json_shape_error(hw_res, "darwin_hardware")
+        if error is not None:
+            problems.append(error)
+    if problems:
+        return {"status": "FAIL", "error": "; ".join(problems)}, False
+    section = {
+        "active_nodes": active_nodes,
+        "org_tension": org_tension,
+        "gini_index": gini_index,
+        "binary_frame_bytes": binary_frame_bytes,
+        "darwin_hardware": hw_res,
+    }
+    return section, True
+
+
+USAGE = "usage: selftest.py [-h|--help]  (no other arguments)"
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv in (["-h"], ["--help"]):
+        print(USAGE)
+        return 0
+    if argv:
+        print(f"selftest.py: unknown arguments: {' '.join(argv)}", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        return 2
+
+    safety_res = _run_section("weight_safety_checks", run_weight_safety_checks)
+    plasm_res = _run_section("plasm_substrate", lambda: run_plasm_cycle(cycles=3))
+    ic_res = _run_section("interaction_combinator_vm", run_ic_verification)
+    telemetry_res, telemetry_ok = _telemetry_section()
+    pages_res = _run_section("pages_seed", run_pages_seed_selftest)
+
+    overall = telemetry_ok and all(
+        section["status"] == "PASS"
+        for section in [safety_res, plasm_res, ic_res, pages_res]
     )
     summary = {
         "overall_status": "PASS" if overall else "FAIL",
         "weight_safety_checks": safety_res,
         "plasm_substrate": plasm_res,
         "interaction_combinator_vm": ic_res,
-        "moissanite_telemetry": {
-            "active_nodes": moiss_res["active_nodes"],
-            "org_tension": moiss_res["org_tension"],
-            "gini_index": moiss_res["gini_index"],
-            "binary_frame_bytes": moiss_res["binary_frame_bytes"],
-            "darwin_hardware": hw_res,
-        },
+        "moissanite_telemetry": telemetry_res,
         "corpus_audit": "moved to Moissanite-Labs/weft-corpus (scripts/check_corpus.py)",
         "pages_seed": pages_res,
     }
-    print(json.dumps(summary, indent=2))
+    print(json.dumps(summary, indent=2, allow_nan=False))
     return 0 if overall else 1
 
 if __name__ == "__main__":
