@@ -86,6 +86,78 @@ class StagePagesDistTest(unittest.TestCase):
             seed.stage_pages_dist(self.dist)
         self.assertTrue(os.path.isfile(os.path.join(self.dist, "keep.txt")))
 
+    def plant(self, rel, content="planted"):
+        path = os.path.join(self.site, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return path
+
+    def test_hidden_and_secret_and_backup_names_are_refused(self):
+        for rel in (
+            os.path.join("assets", ".env"),
+            os.path.join("assets", ".git", "config"),
+            os.path.join("widgets", "id_rsa"),
+            os.path.join("widgets", "id_ed25519.pub"),
+            os.path.join("assets", "tls.pem"),
+            os.path.join("assets", "tls.key"),
+            os.path.join("assets", "credentials.json"),
+            os.path.join("assets", "index.html.bak"),
+            os.path.join("assets", "site.css~"),
+        ):
+            with self.subTest(rel=rel):
+                path = self.plant(rel)
+                with self.assertRaises(RuntimeError):
+                    seed.stage_pages_dist(self.dist)
+                os.remove(path)
+
+    def test_forbidden_name_with_any_extension_is_refused(self):
+        for rel in (
+            os.path.join("assets", "corpus.md"),
+            os.path.join("papers", "program.md"),
+            os.path.join("assets", "Corpus.TXT"),
+            os.path.join("assets", "mission.txt"),
+            os.path.join("assets", "wiki.html"),
+        ):
+            with self.subTest(rel=rel):
+                path = self.plant(rel)
+                with self.assertRaises(RuntimeError):
+                    seed.stage_pages_dist(self.dist)
+                os.remove(path)
+
+    def test_hard_linked_file_is_refused_and_old_dist_survives(self):
+        seed.stage_pages_dist(self.dist)
+        outside = os.path.join(self.outside, "secret.txt")
+        with open(outside, "w", encoding="utf-8") as f:
+            f.write("outside")
+        os.link(outside, os.path.join(self.site, "assets", "leak.md"))
+        with self.assertRaises(RuntimeError):
+            seed.stage_pages_dist(self.dist)
+        self.assertTrue(os.path.isfile(os.path.join(self.dist, "index.html")))
+        self.assertFalse(os.path.exists(os.path.join(self.dist, "assets", "leak.md")))
+
+    def test_non_regular_file_is_refused_before_removal(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no mkfifo on this platform")
+        seed.stage_pages_dist(self.dist)
+        os.mkfifo(os.path.join(self.site, "assets", "pipe"))
+        with self.assertRaises(RuntimeError):
+            seed.stage_pages_dist(self.dist)
+        self.assertTrue(os.path.isfile(os.path.join(self.dist, "index.html")))
+
+    def test_write_destination_refuses_symlink_and_directory(self):
+        target = os.path.join(self.outside, "target.json")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("keep")
+        link = os.path.join(self.tmp.name, "seed-manifest.json")
+        os.symlink(target, link)
+        with self.assertRaises(RuntimeError):
+            seed._check_write_destination(link)
+        with self.assertRaises(RuntimeError):
+            seed._check_write_destination(self.outside)
+        seed._check_write_destination(target)
+        seed._check_write_destination(os.path.join(self.tmp.name, "missing.json"))
+
 
 if __name__ == "__main__":
     unittest.main()
