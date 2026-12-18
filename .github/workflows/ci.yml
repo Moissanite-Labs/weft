@@ -71,6 +71,8 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_vendor.py
           python3 weft/runtime/aywa/site_selftest.py
+      - name: T5 cross-oracle independence gate helpers
+        run: python3 -m unittest discover -s studies/expedition-weft-t5-verifier -p 'test_weft_t5_cross_oracle_audit.py'
       - name: Core and Mac runtime self-tests
         run: |
           python3 weft/runtime/core/selftest.py
