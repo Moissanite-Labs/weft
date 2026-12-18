@@ -7,6 +7,7 @@ live MPS check and the experiments.py CLI check need it.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -458,49 +459,104 @@ class TestMPSBaselineFile(BaselineCase):
             [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 120.0],
         )
         for row in rows:
-            self.assertKeys(
-                row,
-                {
-                    "commits_mean",
-                    "error_ratio_mean",
-                    "gate_reasons",
-                    "library_reported_error_ratio_mean",
-                    "max_committed_distance",
-                    "radius",
-                },
-                "e5 row",
-            )
-            for key in (
-                "commits_mean",
-                "error_ratio_mean",
-                "library_reported_error_ratio_mean",
-                "max_committed_distance",
-            ):
-                self.assertNumber(row[key], f"e5 row {key}")
-            self.assertGreaterEqual(row["commits_mean"], 0)
-            self.assertLessEqual(row["commits_mean"], e5["generations"])
-            self.assertGreater(row["error_ratio_mean"], 0)
-            self.assertLessEqual(row["error_ratio_mean"], 1.0)
-            self.assertGreater(row["library_reported_error_ratio_mean"], 0)
-            self.assertLessEqual(row["library_reported_error_ratio_mean"], 1.0)
-            self.assertGreaterEqual(row["max_committed_distance"], 0)
-            self.assertLessEqual(row["max_committed_distance"], row["radius"])
-            reasons = row["gate_reasons"]
-            self.assertIsInstance(reasons, dict)
-            self.assertTrue(
-                set(reasons) <= {"ok", "baseline_distance_exceeded"}, reasons
-            )
-            for count in reasons.values():
-                self.assertInt(count, "e5 gate reason count")
-                self.assertGreater(count, 0)
-            self.assertEqual(sum(reasons.values()), attempts)
-            self.assertEqual(
-                row["commits_mean"], reasons.get("ok", 0) / e5["seeds"]
-            )
+            self.assertE5Row(row, attempts, e5["seeds"])
         # The widest radius commits everything, at the E2 error ratio.
         e2 = self.data["e2_plasm_cycles"]
         self.assertEqual(rows[-1]["gate_reasons"], {"ok": attempts})
         self.assertEqual(rows[-1]["error_ratio_mean"], e2["error_ratio_mean"])
+
+    def assertE5Row(self, row: dict, attempts: int, seeds: int) -> None:
+        self.assertKeys(
+            row,
+            {
+                "commits_mean",
+                "error_ratio_mean",
+                "gate_reasons",
+                "library_reported_error_ratio_mean",
+                "max_committed_distance",
+                "radius",
+            },
+            "e5 row",
+        )
+        for key in (
+            "commits_mean",
+            "error_ratio_mean",
+            "library_reported_error_ratio_mean",
+            "max_committed_distance",
+        ):
+            self.assertNumber(row[key], f"e5 row {key}")
+        self.assertGreaterEqual(row["commits_mean"], 0)
+        self.assertLessEqual(row["commits_mean"], attempts // seeds)
+        self.assertGreater(row["error_ratio_mean"], 0)
+        self.assertLessEqual(row["error_ratio_mean"], 1.0)
+        self.assertGreater(row["library_reported_error_ratio_mean"], 0)
+        self.assertLessEqual(row["library_reported_error_ratio_mean"], 1.0)
+        self.assertGreaterEqual(row["max_committed_distance"], 0)
+        self.assertLessEqual(row["max_committed_distance"], row["radius"])
+        reasons = row["gate_reasons"]
+        self.assertIsInstance(reasons, dict)
+        self.assertTrue(
+            set(reasons) <= {"ok", "baseline_distance_exceeded"}, reasons
+        )
+        for count in reasons.values():
+            self.assertInt(count, "e5 gate reason count")
+            self.assertGreater(count, 0)
+        self.assertEqual(sum(reasons.values()), attempts)
+        self.assertEqual(
+            row["commits_mean"], reasons.get("ok", 0) / seeds
+        )
+        accepted = reasons.get("ok", 0)
+        if accepted == 0:
+            # Nothing committed, so the held state never moved. The
+            # error ratio stays at its starting value and no
+            # committed distance exists. The candidate-only ratio
+            # in library_reported_error_ratio_mean is a different
+            # number and must not stand in for either value.
+            self.assertEqual(
+                row["error_ratio_mean"],
+                1.0,
+                f"e5 radius {row['radius']}: zero commits, error ratio",
+            )
+            self.assertEqual(
+                row["max_committed_distance"],
+                0.0,
+                f"e5 radius {row['radius']}: zero commits, distance",
+            )
+        if accepted == attempts:
+            # Every proposal committed, so the held state and the
+            # library state are the same trajectory.
+            self.assertEqual(
+                row["error_ratio_mean"],
+                row["library_reported_error_ratio_mean"],
+                f"e5 radius {row['radius']}: all commits, error ratio",
+            )
+
+    def test_e5_zero_commit_row_negative_controls(self) -> None:
+        e5 = self.data["e5_radius_sweep"]
+        attempts = e5["generations"] * e5["seeds"]
+        zero = e5["rows"][0]
+        self.assertEqual(zero["gate_reasons"].get("ok", 0), 0)
+        self.assertE5Row(copy.deepcopy(zero), attempts, e5["seeds"])
+
+        candidate_ratio = copy.deepcopy(zero)
+        candidate_ratio["error_ratio_mean"] = candidate_ratio[
+            "library_reported_error_ratio_mean"
+        ]
+        with self.assertRaises(AssertionError):
+            self.assertE5Row(candidate_ratio, attempts, e5["seeds"])
+
+        moved_distance = copy.deepcopy(zero)
+        moved_distance["max_committed_distance"] = moved_distance["radius"]
+        with self.assertRaises(AssertionError):
+            self.assertE5Row(moved_distance, attempts, e5["seeds"])
+
+        full = next(
+            row for row in e5["rows"] if row["gate_reasons"] == {"ok": attempts}
+        )
+        drifted = copy.deepcopy(full)
+        drifted["error_ratio_mean"] = 0.5
+        with self.assertRaises(AssertionError):
+            self.assertE5Row(drifted, attempts, e5["seeds"])
 
 
 @unittest.skipIf(torch is None, "torch not installed")
