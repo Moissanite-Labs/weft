@@ -157,12 +157,16 @@ export function playwrightMissingMessage(err) {
 }
 
 // Run every viewport. One failure logs a JSON line and the rest still run.
+// A WebGPU readback failure keeps the partial screenshot, logs status
+// "incomplete", and counts as a failed viewport, so it cannot pass as
+// verified WebGPU output. The --no-webgpu path logs status "2d".
 // Returns the number of viewports that failed.
 export async function runViewports(browser, options, log = console.log) {
   const { url, outDir, noWebGPU, full, fieldOnly, viewports } = options;
   let failures = 0;
   for (const [name, width, height, dpr] of viewports) {
     let page = null;
+    let failed = false;
     try {
       page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
       const logs = [];
@@ -184,16 +188,26 @@ export async function runViewports(browser, options, log = console.log) {
       }));
       const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
       await page.screenshot({ path: file, fullPage: full });
+      const status = noWebGPU ? "2d" : snapped.failures.length > 0 ? "incomplete" : "complete";
+      if (status === "incomplete") failed = true;
       log(JSON.stringify({
-        name, file, snapped: snapped.painted, snapFailures: snapped.failures,
+        name, file, status, snapped: snapped.painted, snapFailures: snapped.failures,
         ...metrics, logs: logs.slice(0, 8),
       }));
     } catch (err) {
-      failures += 1;
+      failed = true;
       log(JSON.stringify({ name, error: String((err && err.message) || err) }));
     } finally {
-      if (page) await page.close();
+      if (page) {
+        try {
+          await page.close();
+        } catch (err) {
+          failed = true;
+          log(JSON.stringify({ name, cleanupError: String((err && err.message) || err) }));
+        }
+      }
     }
+    if (failed) failures += 1;
   }
   return failures;
 }
