@@ -62,6 +62,9 @@ contract ProvenanceRegistry {
     }
 
     function verifyAttribution(bytes32 weightHash, address claimant) external view returns (bool) {
+        // An unregistered hash has a zero creator field. Without this guard
+        // the zero claimant matches it and attribution returns true.
+        if (claimant == address(0)) return false;
         bytes32 currentTrack = weightHash;
         for (uint256 i = 0; i < MAX_LINEAGE_DEPTH; i++) {
             if (currentTrack == bytes32(0)) return false;

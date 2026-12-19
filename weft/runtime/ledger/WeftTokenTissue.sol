@@ -53,6 +53,7 @@ contract WeftTokenTissue {
     }
 
     function approve(address spender, uint256 value) external returns (bool) {
+        require(spender != address(0), "ASL_ERROR: APPROVE_TO_ZERO_ADDRESS");
         allowance[msg.sender][spender] = value;
         emit Approval(msg.sender, spender, value);
         return true;
@@ -73,12 +74,18 @@ contract WeftTokenTissue {
         onlyAuthorizedHarness
         returns (bool)
     {
+        require(swarm != address(0), "ASL_ERROR: INVALID_SWARM_ADDRESS");
         require(creator != address(0), "ASL_ERROR: INVALID_CREATOR_ADDRESS");
+        require(weightHash != bytes32(0), "ASL_ERROR: INVALID_WEIGHT_HASH");
         require(balanceOf[swarm] >= value, "ASL_ERROR: SWARM_METABOLICALLY_STARVED");
+        // Split before dividing, checked: value * CREATOR_SHARE_BPS wraps
+        // past uint256 for large value. This form equals the exact floor of
+        // 85% for every uint256 value, and neither product can overflow.
+        uint256 creatorShare = (value / BPS_DENOMINATOR) * CREATOR_SHARE_BPS
+            + ((value % BPS_DENOMINATOR) * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
+        uint256 burnShare = value - creatorShare;
         unchecked {
             balanceOf[swarm] -= value;
-            uint256 creatorShare = (value * CREATOR_SHARE_BPS) / BPS_DENOMINATOR;
-            uint256 burnShare = value - creatorShare;
             balanceOf[creator] += creatorShare;
             totalSupply -= burnShare;
             emit CapitalExcision(swarm, creator, value, weightHash);
@@ -89,11 +96,13 @@ contract WeftTokenTissue {
     }
 
     function setHarnessAuthorization(address harness, bool authorized) external onlyGovernor {
+        require(harness != address(0), "ASL_ERROR: INVALID_HARNESS_ADDRESS");
         authorizedHarnesses[harness] = authorized;
         emit HarnessAuthorizationChanged(harness, authorized);
     }
 
     function slashRogueSwarm(address swarm, address recipient, uint256 amount) external onlyGovernor {
+        require(recipient != address(0), "ASL_ERROR: INVALID_RECIPIENT_ADDRESS");
         require(balanceOf[swarm] >= amount, "ASL_ERROR: INSUFFICIENT_SLASHING_BALANCE");
         unchecked {
             balanceOf[swarm] -= amount;
