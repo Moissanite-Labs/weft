@@ -187,11 +187,9 @@ class LedgerWriteError(OSError):
 
 
 def is_finite_nonnegative(value: Any) -> bool:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return math.isfinite(number) and number >= 0.0
+    return math.isfinite(value) and value >= 0.0
 
 
 def require_finite_nonnegative(value: Any, name: str) -> float:
@@ -203,16 +201,11 @@ def require_finite_nonnegative(value: Any, name: str) -> float:
 
 
 def require_nonnegative_int(value: Any, name: str) -> int:
-    try:
-        number = int(value)
-        as_float = float(value)
-    except (TypeError, ValueError) as exc:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise InvalidLedgerAmount(
             f"{name} must be a non-negative integer, got {value!r}"
-        ) from exc
-    if not math.isfinite(as_float) or number < 0:
-        raise InvalidLedgerAmount(f"{name} must be a non-negative integer, got {value!r}")
-    return number
+        )
+    return value
 
 
 def _rate_column(rates: Dict[str, float], input_tokens: int) -> Dict[str, float]:
@@ -243,6 +236,15 @@ def compute_exact_cost_usd(
     cache_write_12h_tokens: int = 0,
 ) -> Tuple[float, float]:
     """Return `(settled_tier_cost_usd, unscaled_list_rate_reference_usd)` (settled billing vs reference list rate)."""
+    input_tokens = require_nonnegative_int(input_tokens, "input_tokens")
+    cached_tokens = require_nonnegative_int(cached_tokens, "cached_tokens")
+    output_tokens = require_nonnegative_int(output_tokens, "output_tokens")
+    cache_write_30m_tokens = require_nonnegative_int(
+        cache_write_30m_tokens, "cache_write_30m_tokens"
+    )
+    cache_write_12h_tokens = require_nonnegative_int(
+        cache_write_12h_tokens, "cache_write_12h_tokens"
+    )
     rates = MODEL_PRICING_STD_PER_MTOK.get(model)
     if rates is None:
         raise UnknownModelPricingError(f"No pricing row for model {model!r}")
@@ -267,8 +269,10 @@ def compute_exact_cost_usd(
         + write_12 * col["cache_write_12h"] / 1_000_000.0
         + output_tokens * col["output"] / 1_000_000.0
     )
-    mult = SERVICE_TIER_MULTIPLIER.get(str(service_tier).lower(), 1.0)
-    return (std_usd * mult, std_usd)
+    tier = str(service_tier).strip().lower()
+    if tier not in SERVICE_TIER_MULTIPLIER:
+        raise InvalidLedgerAmount(f"unknown service_tier {service_tier!r}")
+    return (std_usd * SERVICE_TIER_MULTIPLIER[tier], std_usd)
 
 
 def estimate_payload_input_tokens(payload: Dict[str, Any]) -> int:
@@ -393,6 +397,11 @@ class MasterSharedBudgetLedger:
     """
 
     def __init__(self, master_cap_usd: float, ledger_log_path: Path) -> None:
+        if not is_finite_nonnegative(master_cap_usd) or float(master_cap_usd) <= 0.0:
+            raise InvalidLedgerAmount(
+                "master_cap_usd must be a finite number above zero, "
+                f"got {master_cap_usd!r}"
+            )
         self.master_cap_usd = float(master_cap_usd)
         self.ledger_log_path = ledger_log_path
         self._lock = threading.Lock()
@@ -850,10 +859,17 @@ class MasterSharedBudgetLedger:
         max_out_tokens: int,
         cache_write_ttl: str = "30m",
     ) -> Tuple[bool, float, str]:
-        if int(max_out_tokens) <= 0:
+        try:
+            est_in_tokens = require_nonnegative_int(est_in_tokens, "est_in_tokens")
+            max_out_tokens = require_nonnegative_int(max_out_tokens, "max_out_tokens")
+        except InvalidLedgerAmount as exc:
+            return False, 0.0, str(exc)
+        if max_out_tokens <= 0:
             return False, 0.0, "max_output_tokens must be a positive integer"
-        write_12 = int(est_in_tokens) if cache_write_ttl == "12h" else 0
-        write_30 = int(est_in_tokens) if cache_write_ttl != "12h" else 0
+        if cache_write_ttl not in ("30m", "12h"):
+            return False, 0.0, f"unknown cache_write_ttl {cache_write_ttl!r}"
+        write_12 = est_in_tokens if cache_write_ttl == "12h" else 0
+        write_30 = est_in_tokens if cache_write_ttl != "12h" else 0
         try:
             worst_usd, _ = compute_exact_cost_usd(
                 model=model,
@@ -864,7 +880,7 @@ class MasterSharedBudgetLedger:
                 cache_write_30m_tokens=write_30,
                 cache_write_12h_tokens=write_12,
             )
-        except UnknownModelPricingError as exc:
+        except (UnknownModelPricingError, InvalidLedgerAmount) as exc:
             return False, 0.0, str(exc)
         if not is_finite_nonnegative(worst_usd):
             return False, 0.0, "reservation estimate is not a finite non-negative amount"
@@ -959,6 +975,7 @@ class MasterSharedBudgetLedger:
         cache_write_12h_tokens: int = 0,
     ) -> float:
         reserved = require_finite_nonnegative(reserved_usd, "reserved_usd")
+        latency = require_finite_nonnegative(latency_s, "latency_s")
         in_tok = require_nonnegative_int(input_tokens, "input_tokens")
         cached_tok = require_nonnegative_int(cached_tokens, "cached_tokens")
         out_tok = require_nonnegative_int(output_tokens, "output_tokens")
@@ -1016,7 +1033,7 @@ class MasterSharedBudgetLedger:
                     "over_cap_usd": round(max(0.0, projected_spent - self.master_cap_usd), 6),
                     "master_cumulative_spent_usd": round(projected_spent, 6),
                     "master_remaining_usd": round(self.master_cap_usd - projected_spent, 6),
-                    "latency_s": round(latency_s, 3),
+                    "latency_s": round(latency, 3),
                 }
                 self._append_ledger_line_locked(entry)
                 self._seq = seq_no
@@ -2256,6 +2273,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(
             "Error: live spend requires --confirm-live-spend. "
             "Defaults run four concurrent tracks at $53.50. Use --selftest for the offline path.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if not is_finite_nonnegative(args.master_budget_usd) or args.master_budget_usd <= 0:
+        print(
+            "Error: --master-budget-usd must be a finite number above zero, "
+            f"got {args.master_budget_usd!r}.",
             file=sys.stderr,
         )
         return 2
