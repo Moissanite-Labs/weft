@@ -398,7 +398,7 @@ section.alt { background: var(--bg-2); }
 .widget-card { padding: 0; overflow: hidden; }
 .widget-card iframe { width: 100%; aspect-ratio: 16 / 10; border: 0; display: block; background: #000000; }
 .widget-card .body { padding: 16px 18px 18px; }
-.widget-card h3 { font-size: 1.1rem; margin-bottom: 6px; }
+.widget-card h2 { font-size: 1.1rem; margin-bottom: 6px; }
 .widget-card p { font-size: 0.92rem; margin: 0 0 8px; }
 @media (max-width: 700px) {
   .hero {
@@ -423,7 +423,7 @@ section.alt { background: var(--bg-2); }
 
 /* ---------- Reading weave: rewards reading, resists skimming (attention.js) ---------- */
 .attn-w { display: inline-block; }
-.card h3 a.attn-nav, .site-footer a.attn-nav { display: inline-block; }
+.card h2 a.attn-nav, .card h3 a.attn-nav, .site-footer a.attn-nav { display: inline-block; }
 html.attn-blurry .attn-block { filter: blur(var(--attn-blur, 0px)); }
 .attn-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 40; pointer-events: none; }
 /* A thread woven beside each paragraph that was actually read. */

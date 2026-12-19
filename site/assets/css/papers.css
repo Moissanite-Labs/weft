@@ -96,9 +96,9 @@
 .paper-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (max-width: 640px) { .paper-card { grid-template-columns: minmax(0, 1fr); } }
 .paper-num { font: 700 2.4rem/1 var(--font-display); color: var(--champ-text); min-width: 2ch; }
-.paper-card h3 { font-size: 1.45rem; margin-bottom: 4px; }
-.paper-card h3 a { color: var(--ink); text-decoration: none; }
-.paper-card h3 a:hover { color: var(--link-hover); text-decoration: underline; text-decoration-color: var(--gold-flat); }
+.paper-card h2 { font-size: 1.45rem; margin-bottom: 4px; }
+.paper-card h2 a { color: var(--ink); text-decoration: none; }
+.paper-card h2 a:hover { color: var(--link-hover); text-decoration: underline; text-decoration-color: var(--gold-flat); }
 .paper-card .sub { font-family: var(--font-serif); font-style: italic; color: var(--ink-2); margin-bottom: 10px; }
 .paper-card .meta { font: 0.8rem var(--font-mono); color: var(--muted); margin-bottom: 10px; }
 .paper-card .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
