@@ -920,5 +920,108 @@ class ProofR5CrossProcessAndDurabilityTests(unittest.TestCase):
         )
 
 
+class LedgerInputCheckTests(unittest.TestCase):
+    """Issue 405: cap, token counts, amounts, and latency are checked as given."""
+
+    def test_cap_must_be_finite_and_above_zero(self):
+        mod = load_mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            for cap in (float("nan"), float("inf"), 0, -5, True, "53.5", None):
+                with self.subTest(cap=cap):
+                    with self.assertRaises(mod.InvalidLedgerAmount):
+                        _ledger(mod, cap, Path(tmp) / "ledger.jsonl")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_main_refuses_bad_budget_before_making_output_dir(self):
+        mod = load_mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            prev = os.environ.get("OPENAI_API_KEY")
+            os.environ["OPENAI_API_KEY"] = "test-key"
+            try:
+                for budget in ("nan", "inf", "0", "-5"):
+                    with self.subTest(budget=budget):
+                        rc = mod.main(
+                            [
+                                "--confirm-live-spend",
+                                "--master-budget-usd",
+                                budget,
+                                "--out-dir",
+                                str(out_dir),
+                            ]
+                        )
+                        self.assertEqual(rc, 2)
+                        self.assertFalse(out_dir.exists())
+            finally:
+                if prev is None:
+                    os.environ.pop("OPENAI_API_KEY", None)
+                else:
+                    os.environ["OPENAI_API_KEY"] = prev
+
+    def test_reserve_refuses_converted_token_counts(self):
+        mod = load_mod()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger.jsonl"
+            ledger = _ledger(mod, 53.50, path)
+            cases = [
+                (-1_000_000, 1000),
+                (1000, 1.9),
+                (True, True),
+                ("1000", 1000),
+                (1000, float("nan")),
+                (float("inf"), 1000),
+                (1000, 0),
+            ]
+            for est_in, max_out in cases:
+                with self.subTest(est_in=est_in, max_out=max_out):
+                    ok, reserved, _reason = ledger.try_reserve(
+                        "weft_111", "gpt-6-astra", "flex", est_in, max_out
+                    )
+                    self.assertFalse(ok)
+                    self.assertEqual(reserved, 0.0)
+            ok, _reserved, _reason = ledger.try_reserve(
+                "weft_111", "gpt-6-astra", "bogus-tier", 1000, 1000
+            )
+            self.assertFalse(ok)
+            ok, _reserved, _reason = ledger.try_reserve(
+                "weft_111", "gpt-6-astra", "flex", 1000, 1000, cache_write_ttl="1h"
+            )
+            self.assertFalse(ok)
+            self.assertEqual(ledger.spent_usd, 0.0)
+            self.assertFalse(path.exists())
+
+    def test_amount_and_latency_checks_reject_bool_string_and_nan(self):
+        mod = load_mod()
+        self.assertFalse(mod.is_finite_nonnegative(True))
+        self.assertFalse(mod.is_finite_nonnegative("5"))
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = _ledger(mod, 53.50, Path(tmp) / "ledger.jsonl")
+            ok, reserved, _reason = ledger.try_reserve(
+                "weft_111", "gpt-6-astra", "flex", 100_000, 10_000
+            )
+            self.assertTrue(ok)
+            base = dict(
+                track_id="weft_111",
+                response_id="resp_probe",
+                model="gpt-6-astra",
+                service_tier="flex",
+                input_tokens=100_000,
+                cached_tokens=0,
+                output_tokens=10_000,
+                reasoning_tokens=0,
+                latency_s=1.0,
+            )
+            for bad in ({"reserved_usd": True}, {"reserved_usd": "0.875"},
+                        {"reserved_usd": reserved, "latency_s": float("nan")},
+                        {"reserved_usd": reserved, "input_tokens": 1.9}):
+                with self.subTest(bad=bad):
+                    with self.assertRaises(mod.InvalidLedgerAmount):
+                        ledger.commit_completed_call(**{**base, **bad})
+            # The refused settles did not close the cap or clear the hold.
+            self.assertFalse(ledger._cap_closed)
+            charged = ledger.commit_completed_call(**base, reserved_usd=reserved)
+            self.assertGreater(charged, 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
