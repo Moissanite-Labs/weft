@@ -210,22 +210,35 @@ def canonical_json_bytes(payload: Mapping[str, Any]) -> bytes:
     bytes always parse back through parse_strict_json.
     """
     require_guard(isinstance(payload, dict), "ERR_BAD_CANONICAL_JSON", "Payload must be a JSON object")
-    stack: list[Any] = [payload]
+    active: set[int] = set()
+    stack: list[tuple[Any, bool]] = [(payload, False)]
     while stack:
-        value = stack.pop()
-        if isinstance(value, dict):
-            for key, item in value.items():
-                require_guard(type(key) is str, "ERR_BAD_CANONICAL_JSON", f"JSON object key must be str, got {type(key).__name__}")
-                stack.append(item)
-        elif isinstance(value, list):
-            stack.extend(value)
+        value, leaving = stack.pop()
+        if leaving:
+            active.discard(id(value))
+            continue
+        if isinstance(value, (dict, list)):
+            require_guard(
+                id(value) not in active,
+                "ERR_BAD_CANONICAL_JSON",
+                "Circular JSON payload rejected",
+            )
+            active.add(id(value))
+            stack.append((value, True))
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    require_guard(type(key) is str, "ERR_BAD_CANONICAL_JSON", f"JSON object key must be str, got {type(key).__name__}")
+                    stack.append((item, False))
+            else:
+                for item in value:
+                    stack.append((item, False))
         elif value is None or type(value) in (str, int, bool):
             pass
         else:
             raise GuardViolationError("ERR_BAD_CANONICAL_JSON", f"Value is not strict JSON: {type(value).__name__}")
     try:
         return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise GuardViolationError("ERR_BAD_CANONICAL_JSON", f"Payload cannot be rendered as canonical JSON: {exc}") from exc
 
 
@@ -372,8 +385,40 @@ def check_pure_q_ast(source_text: str, filename: str) -> dict[str, Any]:
 # Exact Rational Linear Algebra & Root-Free LDLT SPD Guard
 # ---------------------------------------------------------------------------
 
+def require_q_value(val: Any, label: str) -> Fraction:
+    """Require one exact Fraction value, with a coded refusal for any other type."""
+    require_guard(
+        isinstance(val, Fraction),
+        "ERR_BAD_Q",
+        f"{label} must be Fraction, got {type(val).__name__}",
+    )
+    return val
+
+
+def require_q_vector(vec: Any, label: str) -> list[Fraction]:
+    """Require a list or tuple of Fraction values and return it as a list copy."""
+    require_guard(
+        isinstance(vec, (list, tuple)),
+        "ERR_BAD_Q",
+        f"{label} must be a list or tuple of Fraction values, got {type(vec).__name__}",
+    )
+    return [require_q_value(item, label) for item in vec]
+
+
+def require_q_matrix(mat: Any, label: str) -> list[list[Fraction]]:
+    """Require a list or tuple of Fraction rows and return it as list copies."""
+    require_guard(
+        isinstance(mat, (list, tuple)),
+        "ERR_BAD_Q",
+        f"{label} must be a list or tuple of Fraction rows, got {type(mat).__name__}",
+    )
+    return [require_q_vector(row, label) for row in mat]
+
+
 def dot_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> Fraction:
     """Exact inner product over Q."""
+    u = require_q_vector(u, "dot_q left vector")
+    v = require_q_vector(v, "dot_q right vector")
     require_guard(len(u) == len(v), "ERR_DIM_MISMATCH", "dot_q dimension mismatch")
     acc = ZERO
     for a, b in zip(u, v):
@@ -389,39 +434,53 @@ def norm_sq_q(v: Sequence[Fraction]) -> Fraction:
 
 def vec_add_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> list[Fraction]:
     """Exact vector addition over Q."""
+    u = require_q_vector(u, "vec_add_q left vector")
+    v = require_q_vector(v, "vec_add_q right vector")
     require_guard(len(u) == len(v), "ERR_DIM_MISMATCH", "vec_add_q dimension mismatch")
     return [a + b for a, b in zip(u, v)]
 
 
 def vec_sub_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> list[Fraction]:
     """Exact vector subtraction over Q."""
+    u = require_q_vector(u, "vec_sub_q left vector")
+    v = require_q_vector(v, "vec_sub_q right vector")
     require_guard(len(u) == len(v), "ERR_DIM_MISMATCH", "vec_sub_q dimension mismatch")
     return [a - b for a, b in zip(u, v)]
 
 
 def vec_scale_q(c: Fraction, v: Sequence[Fraction]) -> list[Fraction]:
     """Exact scalar-vector product over Q."""
+    c = require_q_value(c, "vec_scale_q scalar")
+    v = require_q_vector(v, "vec_scale_q vector")
     return [c * a for a in v]
 
 
 def mat_vec_q(A: Sequence[Sequence[Fraction]], x: Sequence[Fraction]) -> list[Fraction]:
     """Exact matrix-vector product over Q."""
+    A = require_q_matrix(A, "mat_vec_q matrix")
+    x = require_q_vector(x, "mat_vec_q vector")
     return [dot_q(row, x) for row in A]
 
 
 def mat_add_q(A: Sequence[Sequence[Fraction]], B: Sequence[Sequence[Fraction]]) -> list[list[Fraction]]:
     """Exact matrix addition over Q."""
+    A = require_q_matrix(A, "mat_add_q left matrix")
+    B = require_q_matrix(B, "mat_add_q right matrix")
     require_guard(len(A) == len(B), "ERR_DIM_MISMATCH", "mat_add_q row mismatch")
     return [vec_add_q(ra, rb) for ra, rb in zip(A, B)]
 
 
 def mat_scale_q(c: Fraction, A: Sequence[Sequence[Fraction]]) -> list[list[Fraction]]:
     """Exact scalar-matrix product over Q."""
+    c = require_q_value(c, "mat_scale_q scalar")
+    A = require_q_matrix(A, "mat_scale_q matrix")
     return [vec_scale_q(c, row) for row in A]
 
 
 def outer_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> list[list[Fraction]]:
     """Exact outer product u v^T over Q."""
+    u = require_q_vector(u, "outer_q left vector")
+    v = require_q_vector(v, "outer_q right vector")
     return [[a * b for b in v] for a in u]
 
 
@@ -433,6 +492,7 @@ def id_mat_q(n: int) -> list[list[Fraction]]:
 
 def diag_mat_q(d: Sequence[Fraction]) -> list[list[Fraction]]:
     """Exact diagonal matrix from sequence of Fractions."""
+    d = require_q_vector(d, "diag_mat_q diagonal")
     n = len(d)
     require_guard(n > 0, "ERR_BAD_DIM", "Diagonal matrix must be non-empty")
     return [[d[i] if i == j else ZERO for j in range(n)] for i in range(n)]
@@ -449,6 +509,7 @@ def ldlt_decompose_q(A: Sequence[Sequence[Fraction]]) -> tuple[list[list[Fractio
     Fails closed with GuardViolationError if A is empty, ragged/non-square, non-symmetric,
     or exhibits any non-positive diagonal pivot D[j] <= 0.
     """
+    A = require_q_matrix(A, "ldlt_decompose_q matrix")
     n = len(A)
     require_guard(n > 0, "ERR_EMPTY_MATRIX", "Matrix must be non-empty")
     for row in A:
@@ -504,6 +565,8 @@ def verify_a_conjugate_ap_q(p_i: Sequence[Fraction], ap_j: Sequence[Fraction]) -
 
 def verify_cg_energy_descent_q(phi_new: Fraction, phi_prev: Fraction) -> None:
     """Require strict quadratic energy decrease phi2(x_{k+1}) < phi2(x_k)."""
+    phi_new = require_q_value(phi_new, "phi_new")
+    phi_prev = require_q_value(phi_prev, "phi_prev")
     require_guard(phi_new < phi_prev, "ERR_CG_ENERGY_INCREASE", "CG energy failed strict decrease")
 
 
@@ -516,6 +579,7 @@ def cg_solve_exact(
     tol_rel_sq: Fraction | None = None,
 ) -> dict[str, Any]:
     """Exact pure-Q Conjugate Gradient solver with full Krylov invariant checks."""
+    q = require_q_vector(q, "cg_solve_exact RHS vector")
     n = len(q)
     require_guard(n > 0, "ERR_EMPTY_RHS", "RHS vector q must be non-empty")
     require_spd_q(A, "cg_solve_exact matrix")
@@ -528,7 +592,7 @@ def cg_solve_exact(
     if tol_rel_sq is not None:
         require_guard(isinstance(tol_rel_sq, Fraction) and tol_rel_sq >= ZERO, "ERR_BAD_TOL", "tol_rel_sq must be non-negative Fraction")
 
-    x = [ZERO] * n if x0 is None else list(x0)
+    x = [ZERO] * n if x0 is None else require_q_vector(x0, "cg_solve_exact initial guess")
     require_guard(len(x) == n, "ERR_DIM_MISMATCH", "Initial guess x0 dimension mismatch")
 
     r = vec_sub_q(q, mat_vec_q(A, x))
@@ -595,12 +659,22 @@ def cg_solve_exact(
 # ---------------------------------------------------------------------------
 
 def bf16_round_q(val: Fraction) -> Fraction:
-    """Exact pure-Q IEEE-754 round-to-nearest-even (RNE) BF16 conversion (7-bit significand, e >= -126)."""
+    """Exact pure-Q IEEE-754 round-to-nearest-even (RNE) BF16 conversion (7-bit significand, e >= -126).
+
+    A magnitude at or above the overflow tie, 511 * 2^119, rounds to infinity
+    in BF16. A Fraction cannot hold infinity, so that range raises
+    ERR_BF16_OVERFLOW instead of returning a finite value past the format.
+    """
     require_guard(isinstance(val, Fraction), "ERR_BAD_Q", "bf16_round_q expects Fraction")
     if val == ZERO:
         return ZERO
     neg = val < ZERO
     mag = -val if neg else val
+    require_guard(
+        mag < Fraction(511 * pow_int(2, 119), 1),
+        "ERR_BF16_OVERFLOW",
+        "BF16 value overflows the finite range",
+    )
     e = 0
     while mag >= TWO:
         mag = mag * Fraction(1, 2)
@@ -627,6 +701,8 @@ def bf16_round_q(val: Fraction) -> Fraction:
 
 def bf16_dot_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> Fraction:
     """Sequential IEEE-754 RNE BF16 dot product over Q."""
+    u = require_q_vector(u, "bf16_dot_q left vector")
+    v = require_q_vector(v, "bf16_dot_q right vector")
     require_guard(len(u) == len(v), "ERR_DIM_MISMATCH", "bf16_dot_q dimension mismatch")
     acc = ZERO
     for a, b in zip(u, v):
@@ -637,6 +713,8 @@ def bf16_dot_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> Fraction:
 def bf16_cg_trace(A: Sequence[Sequence[Fraction]], q: Sequence[Fraction], steps: int) -> dict[str, Any]:
     """Run exact-modeled BF16 CG recurrence and compare recurred vs true recomputed residuals."""
     require_guard(is_strict_int(steps) and steps >= 1, "ERR_BAD_STEPS", "BF16 CG steps must be positive int")
+    A = require_q_matrix(A, "bf16_cg_trace matrix")
+    q = require_q_vector(q, "bf16_cg_trace RHS vector")
     n = len(q)
     require_guard(n > 0 and len(A) == n, "ERR_DIM_MISMATCH", "BF16 CG dimension mismatch")
     x = [ZERO] * n
@@ -714,10 +792,20 @@ def evaluate_adaptive_bimodal_heads_q(
     tol_rel_sq: Fraction,
 ) -> dict[str, Any]:
     """Evaluate per-head adaptive CG stopping against a fixed-step budget."""
-    require_guard(len(head_systems) > 0, "ERR_EMPTY_HEADS", "head_systems must be non-empty")
+    require_guard(
+        isinstance(head_systems, (list, tuple)) and len(head_systems) > 0,
+        "ERR_EMPTY_HEADS",
+        "head_systems must be a non-empty list or tuple",
+    )
     require_guard(is_strict_int(fixed_cg_steps) and fixed_cg_steps > 0, "ERR_BAD_FIXED_STEPS", "fixed_cg_steps must be positive int")
     steps_per_head: list[int] = []
-    for A_head, q_head in head_systems:
+    for head_system in head_systems:
+        require_guard(
+            isinstance(head_system, (list, tuple)) and len(head_system) == 2,
+            "ERR_DIM_MISMATCH",
+            "each head system must be a matrix and RHS pair",
+        )
+        A_head, q_head = head_system
         sol = cg_solve_exact(A_head, q_head, max_steps=len(q_head), tol_rel_sq=tol_rel_sq)
         steps_per_head.append(sol["steps"])
     adaptive_mean = Fraction(sum(steps_per_head), len(steps_per_head))
@@ -750,6 +838,7 @@ def verify_bf16_spd_break_q(H_exact: Sequence[Sequence[Fraction]]) -> tuple[Frac
 
 def verify_spd_regularization_q(H_sing: Sequence[Sequence[Fraction]], lam_min: Fraction) -> list[list[Fraction]]:
     """Verify singular Gram fails LDLT guard while H_sing + lam_min * I passes."""
+    H_sing = require_q_matrix(H_sing, "H_sing")
     require_guard(isinstance(lam_min, Fraction) and lam_min > ZERO, "ERR_BAD_LAMBDA", "lambda_min must be positive Fraction")
     require_guard(not ldlt_spd_guard(H_sing), "ERR_NOT_SINGULAR", "Singular Gram must be rejected without Lambda")
     H_reg = mat_add_q(H_sing, mat_scale_q(lam_min, id_mat_q(len(H_sing))))
@@ -759,34 +848,47 @@ def verify_spd_regularization_q(H_sing: Sequence[Sequence[Fraction]], lam_min: F
 
 def verify_spectral_diag_floor_q(A: Sequence[Sequence[Fraction]], lam_min: Fraction) -> None:
     """Verify every diagonal entry satisfies Rayleigh floor A_ii >= lam_min."""
+    A = require_q_matrix(A, "spectral floor matrix")
+    lam_min = require_q_value(lam_min, "lambda_min")
+    for row in A:
+        require_guard(len(row) == len(A), "ERR_DIM_MISMATCH", "spectral floor matrix must be square")
     for i in range(len(A)):
         require_guard(A[i][i] >= lam_min, "ERR_SPECTRAL_FLOOR", f"Diagonal floor violation at index {i}: {A[i][i]} < {lam_min}")
 
 
 def verify_kappa_cap_separation_q(kappa_capped: Fraction, kappa_uncapped: Fraction, kappa_cap: Fraction) -> None:
     """Verify decay-capped condition number stays <= cap while uncapped diverges > cap."""
+    kappa_capped = require_q_value(kappa_capped, "kappa_capped")
+    kappa_uncapped = require_q_value(kappa_uncapped, "kappa_uncapped")
+    kappa_cap = require_q_value(kappa_cap, "kappa_cap")
     require_guard(kappa_capped <= kappa_cap, "ERR_KAPPA_CAP_EXCEEDED", "Capped condition number exceeded spectral cap")
     require_guard(kappa_uncapped > kappa_cap, "ERR_KAPPA_NO_SEPARATION", "Uncapped condition number failed cap separation")
 
 
 def verify_rel_tol_exceeded_q(rel_sq: Fraction, tol_sq: Fraction, label: str) -> None:
     """Verify fixed-truncation relative residual strictly exceeds target squared tolerance."""
+    rel_sq = require_q_value(rel_sq, "rel_sq")
+    tol_sq = require_q_value(tol_sq, "tol_sq")
     require_guard(rel_sq > tol_sq, "ERR_FIXED_TRUNC_BELOW_TOL", f"{label} truncated CG failed to exceed tol_sq")
 
 
 def verify_step_cut_factor_q(cut_factor: Fraction, min_cut: int) -> None:
     """Verify bimodal adaptive stopping achieves at least min_cut x reduction."""
     require_guard(is_strict_int(min_cut) and min_cut >= 1, "ERR_BAD_MIN_CUT", "min_cut must be positive int")
+    cut_factor = require_q_value(cut_factor, "cut_factor")
     require_guard(cut_factor >= Fraction(min_cut, 1), "ERR_STEP_CUT_TOO_SMALL", f"Bimodal step cut {cut_factor} < {min_cut}x")
 
 
 def verify_bf16_swamping_q(bf16_asym: Fraction) -> None:
     """Verify repeated BF16 +1/4 updates on 64 swamp completely back to 64/1."""
+    bf16_asym = require_q_value(bf16_asym, "bf16_asym")
     require_guard(bf16_asym == Fraction(64, 1), "ERR_BF16_SWAMP_MISMATCH", f"BF16 swamping drift mismatch: {bf16_asym}")
 
 
 def verify_precision_cliff_q(bf16_floor: Fraction, fp32_floor: Fraction) -> None:
     """Verify kappa_max * 2^-7 > 1 (BF16 collapse) while kappa_max * 2^-23 < 1/5000 (FP32 margin)."""
+    bf16_floor = require_q_value(bf16_floor, "bf16_floor")
+    fp32_floor = require_q_value(fp32_floor, "fp32_floor")
     require_guard(bf16_floor > ONE, "ERR_BF16_PRECISION_CLIFF", "BF16 kappa precision floor must exceed 1")
     require_guard(fp32_floor < Fraction(1, 5000), "ERR_FP32_PRECISION_FLOOR", "FP32 kappa precision floor must stay below 1/5000")
 
@@ -795,11 +897,95 @@ def verify_precision_cliff_q(bf16_floor: Fraction, fp32_floor: Fraction) -> None
 # Full Pillar-1 Witness Verification & Deep Semantic Negative Controls
 # ---------------------------------------------------------------------------
 
+def require_spec(spec: Mapping[str, Any]) -> tuple[Fraction, Fraction, Fraction]:
+    """Check the witness spec shape and ranges before any witness runs.
+
+    Returns lambda_min, b_gamma, and cg_tol_eps as exact Fractions. The key
+    set must match DEFAULT_SPEC exactly, so a missing or extra key fails with
+    a code instead of a bare KeyError or a silently ignored value.
+    """
+    require_guard(
+        isinstance(spec, Mapping),
+        "ERR_BAD_SPEC",
+        f"spec must be a mapping, got {type(spec).__name__}",
+    )
+    require_guard(
+        set(spec.keys()) == set(DEFAULT_SPEC.keys()),
+        "ERR_BAD_SPEC",
+        "spec keys must match DEFAULT_SPEC exactly",
+    )
+    lam_min = parse_q(spec["lambda_min_q"])
+    require_guard(lam_min > ZERO, "ERR_BAD_SPEC", "lambda_min_q must be positive")
+    b_gamma = parse_q(spec["b_gamma_q"])
+    require_guard(ZERO < b_gamma < ONE, "ERR_BAD_SPEC", "b_gamma_q must lie between 0 and 1")
+    eps = parse_q(spec["cg_tol_eps_q"])
+    require_guard(eps > ZERO, "ERR_BAD_SPEC", "cg_tol_eps_q must be positive")
+    kappa_cap = parse_q(spec["screaming_kappa_cap_q"])
+    require_guard(kappa_cap > ZERO, "ERR_BAD_SPEC", "screaming_kappa_cap_q must be positive")
+
+    dims = spec["cg_test_dims"]
+    require_guard(
+        isinstance(dims, list) and 0 < len(dims) <= 32,
+        "ERR_BAD_SPEC",
+        "cg_test_dims must be a non-empty list of at most 32 dimensions",
+    )
+    for n in dims:
+        require_guard(
+            is_strict_int(n) and 0 < n <= 64,
+            "ERR_BAD_SPEC",
+            "cg_test_dims entries must be strict ints between 1 and 64",
+        )
+    require_guard(len(set(dims)) == len(dims), "ERR_BAD_SPEC", "cg_test_dims entries must be unique")
+
+    for key, cap in (
+        ("fixed_cg_steps", 1000),
+        ("bug1_early_dim", 64),
+        ("bug1_fixed30_dim", 64),
+        ("bf16_stagnation_steps", 1000),
+        ("screaming_max_steps_t", 10000),
+    ):
+        value = spec[key]
+        require_guard(
+            is_strict_int(value) and 0 < value <= cap,
+            "ERR_BAD_SPEC",
+            f"{key} must be a strict int between 1 and {cap}",
+        )
+    require_guard(
+        is_strict_int(spec["min_step_cut_factor"]) and spec["min_step_cut_factor"] >= 1,
+        "ERR_BAD_SPEC",
+        "min_step_cut_factor must be a positive strict int",
+    )
+    require_guard(
+        spec["bf16_mantissa_bits"] == 7 and is_strict_int(spec["bf16_mantissa_bits"]),
+        "ERR_BAD_SPEC",
+        "bf16_mantissa_bits must equal 7",
+    )
+    require_guard(
+        spec["fp32_mantissa_bits"] == 23 and is_strict_int(spec["fp32_mantissa_bits"]),
+        "ERR_BAD_SPEC",
+        "fp32_mantissa_bits must equal 23",
+    )
+    for key in ("bf16_witness_h_q", "bf16_stagnation_a2_q"):
+        rows = spec[key]
+        require_guard(
+            isinstance(rows, list)
+            and len(rows) == 2
+            and all(isinstance(row, list) and len(row) == 2 for row in rows),
+            "ERR_BAD_SPEC",
+            f"{key} must be a 2 by 2 list of rational strings",
+        )
+    q2 = spec["bf16_stagnation_q2_q"]
+    require_guard(
+        isinstance(q2, list) and len(q2) == 2,
+        "ERR_BAD_SPEC",
+        "bf16_stagnation_q2_q must be a list of 2 rational strings",
+    )
+    return lam_min, b_gamma, eps
+
+
 def verify_mesanet_readout_guards(spec: Mapping[str, Any] = DEFAULT_SPEC) -> dict[str, Any]:
     """Compute and verify all exact rational MesaNet SPD/CG/BF16/spectral-cap witnesses."""
-    lam_min = parse_q(spec["lambda_min_q"])
-    b_gamma = parse_q(spec["b_gamma_q"])
-    eps = parse_q(spec["cg_tol_eps_q"])
+    lam_min, b_gamma, eps = require_spec(spec)
     tol_sq = eps * eps
 
     # 1. Exact CG termination & Krylov orthogonality across n in {2, 3, 4, 6, 8, 12, 16}
@@ -954,8 +1140,8 @@ def _expect_rejected(label: str, fn: Any) -> dict[str, Any]:
 
 def run_negative_controls(spec: Mapping[str, Any] = DEFAULT_SPEC) -> dict[str, Any]:
     """Run all 14 deep semantic must-fail controls exercising every guard boundary."""
-    lam_min = parse_q(spec["lambda_min_q"])
-    tol_sq = parse_q(spec["cg_tol_eps_q"]) * parse_q(spec["cg_tol_eps_q"])
+    lam_min, _b_gamma, eps = require_spec(spec)
+    tol_sq = eps * eps
     kappa_cap = parse_q(spec["screaming_kappa_cap_q"])
     H_ex = [[parse_q(x) for x in r] for r in spec["bf16_witness_h_q"]]
 
@@ -983,9 +1169,21 @@ def run_negative_controls(spec: Mapping[str, Any] = DEFAULT_SPEC) -> dict[str, A
     }
 
 
+def require_study_dir(study_dir: Path | None) -> Path:
+    """Require a Path study directory, defaulting to this file's directory."""
+    if study_dir is None:
+        return Path(__file__).resolve().parent
+    require_guard(
+        isinstance(study_dir, Path),
+        "ERR_BAD_PATH",
+        f"study_dir must be pathlib.Path, got {type(study_dir).__name__}",
+    )
+    return study_dir
+
+
 def build_certificate(study_dir: Path | None = None) -> dict[str, Any]:
     """Build deterministic canonical certificate payload with AST check and negative controls."""
-    base_dir = Path(__file__).resolve().parent if study_dir is None else study_dir
+    base_dir = require_study_dir(study_dir)
     self_path = Path(__file__).resolve()
     ast_info = check_pure_q_ast(read_regular_utf8_nofollow(self_path), self_path.name)
     witnesses = verify_mesanet_readout_guards(DEFAULT_SPEC)
@@ -1006,7 +1204,7 @@ def build_certificate(study_dir: Path | None = None) -> dict[str, Any]:
 
 def verify_committed_certificate(study_dir: Path | None = None) -> dict[str, Any]:
     """Recompute certificate and enforce strict exact parity against committed JSON file."""
-    base_dir = Path(__file__).resolve().parent if study_dir is None else study_dir
+    base_dir = require_study_dir(study_dir)
     cert_path = base_dir.joinpath(CERTIFICATE_FILENAME)
     committed_raw = read_regular_utf8_nofollow(cert_path)
     committed = parse_strict_json(committed_raw)
@@ -1028,12 +1226,41 @@ def verify_committed_certificate(study_dir: Path | None = None) -> dict[str, Any
 
 
 def write_committed_certificate(study_dir: Path | None = None) -> dict[str, Any]:
-    """Compute and write deterministic LF-only JSON certificate."""
-    base_dir = Path(__file__).resolve().parent if study_dir is None else study_dir
+    """Compute and write deterministic LF-only JSON certificate.
+
+    The write refuses a symlink at the certificate path, matching the read
+    path, so a --write run cannot replace a file outside the study directory
+    through a planted link.
+    """
+    base_dir = require_study_dir(study_dir)
     cert_path = base_dir.joinpath(CERTIFICATE_FILENAME)
     cert = build_certificate(base_dir)
-    rendered = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
-    cert_path.write_bytes(rendered.encode("utf-8"))
+    rendered = (json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    try:
+        flags = flags | os.O_NOFOLLOW
+    except AttributeError:
+        pass
+    try:
+        fd = os.open(str(cert_path), flags, 0o644)
+    except OSError as exc:
+        raise GuardViolationError(
+            "ERR_CERT_WRITE",
+            f"Cannot open certificate for writing: {exc}",
+        ) from exc
+    try:
+        fst = os.fstat(fd)
+        require_guard(
+            stat.S_ISREG(fst.st_mode),
+            "ERR_CERT_WRITE",
+            "Certificate path is not a regular file",
+        )
+        view = memoryview(rendered)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+    finally:
+        os.close(fd)
     return cert
 
 

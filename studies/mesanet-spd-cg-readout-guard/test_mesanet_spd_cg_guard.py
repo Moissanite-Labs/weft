@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 from fractions import Fraction
 import io
 import json
@@ -269,6 +270,117 @@ class TestMesaNetSpdCgGuard(unittest.TestCase):
         self.assertTrue(guard.check_pure_q_ast("from . import fractions\n", "ok.py")["ast_clean"])
         self.assertGuardError("ERR_AST_PARSE", guard.check_pure_q_ast, "def broken(:\n", "bad.py")
         self.assertGuardError("ERR_AST_PARSE", guard.check_pure_q_ast, b"x = 1\n", "bad.py")
+
+
+    def test_09_overflow_cycle_symlink_spec_and_element_shapes(self) -> None:
+        # BF16 finite range stops at 255 * 2^120. The overflow tie at
+        # 511 * 2^119 and anything above it refuse with a code.
+        max_finite = Fraction(255 * guard.pow_int(2, 120), 1)
+        overflow_tie = Fraction(511 * guard.pow_int(2, 119), 1)
+        self.assertEqual(guard.bf16_round_q(max_finite), max_finite)
+        self.assertEqual(guard.bf16_round_q(overflow_tie - guard.ONE), max_finite)
+        self.assertGuardError("ERR_BF16_OVERFLOW", guard.bf16_round_q, overflow_tie)
+        self.assertGuardError(
+            "ERR_BF16_OVERFLOW",
+            guard.bf16_round_q,
+            Fraction(guard.pow_int(2, 128), 1),
+        )
+        self.assertGuardError(
+            "ERR_BF16_OVERFLOW",
+            guard.bf16_round_q,
+            Fraction(-guard.pow_int(2, 128), 1),
+        )
+        big = Fraction(guard.pow_int(2, 100), 1)
+        self.assertGuardError("ERR_BF16_OVERFLOW", guard.bf16_dot_q, [big], [big])
+
+        # A circular payload refuses instead of hanging. A shared sublist
+        # is not a cycle and still renders.
+        circular = {"a": []}
+        circular["a"].append(circular)
+        self.assertGuardError(
+            "ERR_BAD_CANONICAL_JSON",
+            guard.canonical_json_bytes,
+            circular,
+        )
+        shared = [1, 2]
+        rendered = guard.canonical_json_bytes({"a": shared, "b": shared})
+        self.assertEqual(
+            guard.parse_strict_json(rendered.decode("ascii")),
+            {"a": [1, 2], "b": [1, 2]},
+        )
+
+        # The certificate write refuses a symlink and leaves its target
+        # untouched, matching the read path. A regular write still verifies.
+        with tempfile.TemporaryDirectory() as td:
+            tmp_dir = Path(td)
+            target = tmp_dir.joinpath("target.json")
+            target.write_text("ORIGINAL\n", encoding="utf-8")
+            tmp_dir.joinpath(guard.CERTIFICATE_FILENAME).symlink_to(target)
+            self.assertGuardError(
+                "ERR_CERT_WRITE",
+                guard.write_committed_certificate,
+                tmp_dir,
+            )
+            self.assertEqual(target.read_text(encoding="utf-8"), "ORIGINAL\n")
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_dir = Path(td)
+            written = guard.write_committed_certificate(tmp_dir)
+            self.assertEqual(guard.verify_committed_certificate(tmp_dir), written)
+            self.assertGuardError(
+                "ERR_BAD_PATH",
+                guard.verify_committed_certificate,
+                td,
+            )
+
+        # Spec shape and ranges fail before the witnesses run.
+        self.assertGuardError("ERR_BAD_SPEC", guard.verify_mesanet_readout_guards, None)
+        for mutate in (
+            lambda spec: spec.pop("lambda_min_q"),
+            lambda spec: spec.update({"extra_key": 1}),
+            lambda spec: spec.update({"cg_tol_eps_q": "-1/10000"}),
+            lambda spec: spec.update({"b_gamma_q": "1/1"}),
+            lambda spec: spec.update({"cg_test_dims": []}),
+            lambda spec: spec.update({"cg_test_dims": [2, 2]}),
+            lambda spec: spec.update({"cg_test_dims": [65]}),
+            lambda spec: spec.update({"bf16_mantissa_bits": 6}),
+            lambda spec: spec.update({"fp32_mantissa_bits": 24}),
+            lambda spec: spec.update({"screaming_max_steps_t": 10001}),
+            lambda spec: spec.update({"fixed_cg_steps": True}),
+        ):
+            bad_spec = copy.deepcopy(guard.DEFAULT_SPEC)
+            mutate(bad_spec)
+            self.assertGuardError(
+                "ERR_BAD_SPEC",
+                guard.verify_mesanet_readout_guards,
+                bad_spec,
+            )
+
+        # Matrix and vector elements must be Fraction values, with codes.
+        self.assertGuardError("ERR_BAD_Q", guard.ldlt_decompose_q, [["x"]])
+        self.assertFalse(guard.ldlt_spd_guard([["x"]]))
+        self.assertFalse(guard.ldlt_spd_guard(None))
+        self.assertGuardError("ERR_BAD_Q", guard.dot_q, [guard.ZERO], ["x"])
+        self.assertGuardError(
+            "ERR_DIM_MISMATCH",
+            guard.verify_spectral_diag_floor_q,
+            [[guard.ONE], []],
+            guard.ONE,
+        )
+        self.assertGuardError(
+            "ERR_BAD_Q",
+            guard.verify_kappa_cap_separation_q,
+            "1",
+            guard.TWO,
+            guard.ONE,
+        )
+        self.assertGuardError(
+            "ERR_BAD_Q",
+            guard.cg_solve_exact,
+            [[guard.ONE]],
+            ["x"],
+        )
+
 
 
 if __name__ == "__main__":
