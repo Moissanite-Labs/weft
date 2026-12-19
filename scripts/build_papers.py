@@ -311,7 +311,7 @@ def build_html(papers: list[dict], out: Path, pdf_sizes: dict) -> dict[str, str]
         cards.append(f"""        <article class="card paper-card">
           <div class="paper-num">{p['number']}</div>
           <div>
-            <h3><a href="/papers/{p['slug']}/">{f['title']}</a></h3>
+            <h2><a href="/papers/{p['slug']}/">{f['title']}</a></h2>
             <p class="sub">{f['subtitle']}</p>
             <p class="meta">Version {f['version']} · {f['date_human']} · {f['status']}</p>
             <p>{html.escape(first_sentences(plain(p['abstract']), 2))}</p>
@@ -329,7 +329,7 @@ def build_html(papers: list[dict], out: Path, pdf_sizes: dict) -> dict[str, str]
         cards.append(f"""        <article class="card paper-card upcoming">
           <div class="paper-num">{u['number']}</div>
           <div>
-            <h3>{html.escape(u['title'])}</h3>
+            <h2>{html.escape(u['title'])}</h2>
             <p class="sub">{html.escape(u['subtitle'])}</p>
             <p class="meta">{html.escape(u['status'])}</p>
           </div>
