@@ -226,6 +226,101 @@ describe("hook", () => {
 });
 
 describe("runViewports", () => {
+  // Fake browser: each page returns the given snap result, then metrics.
+  function fakeBrowser({ snap, closeFailsOn = 0, gotoFailsOn = 0 }) {
+    const shots = [];
+    const closed = [];
+    let pageNumber = 0;
+    const browser = {
+      newPage: async () => {
+        pageNumber += 1;
+        const mine = pageNumber;
+        let evaluates = 0;
+        return {
+          on() {},
+          addInitScript: async () => {},
+          goto: async () => { if (mine === gotoFailsOn) throw new Error("goto timed out"); },
+          waitForFunction: async () => {},
+          waitForTimeout: async () => {},
+          evaluate: async () => {
+            evaluates += 1;
+            return evaluates === 1
+              ? snap
+              : { scrollWidth: 390, clientWidth: 390, renderer: "webgpu" };
+          },
+          screenshot: async ({ path: file }) => shots.push(file),
+          close: async () => {
+            closed.push(mine);
+            if (mine === closeFailsOn) throw new Error("close failed");
+          },
+        };
+      },
+    };
+    return { browser, shots, closed };
+  }
+  const twoViewports = {
+    url: "http://localhost:8765/", outDir: "out", noWebGPU: false,
+    full: false, fieldOnly: false,
+    viewports: [["desktop", 1440, 900, 1], ["phone", 390, 844, 3]],
+  };
+
+  it("a WebGPU readback failure keeps the shot, logs incomplete, and fails the viewport", async () => {
+    const { browser, shots } = fakeBrowser({ snap: { painted: 0, failures: ["map failed"] } });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 2);
+    assert.equal(shots.length, 2);
+    assert.equal(lines[0].status, "incomplete");
+    assert.equal(lines[0].snapped, 0);
+    assert.deepEqual(lines[0].snapFailures, ["map failed"]);
+    assert.equal(lines[1].status, "incomplete");
+  });
+
+  it("a partial paint with a failure is incomplete, and the 2D path is separate", async () => {
+    const partial = fakeBrowser({ snap: { painted: 1, failures: ["map failed"] } });
+    const lines = [];
+    const failures = await runViewports(partial.browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 2);
+    assert.equal(lines[0].status, "incomplete");
+    assert.equal(lines[0].snapped, 1);
+
+    const twoD = fakeBrowser({ snap: { painted: 0, failures: [] } });
+    const lines2d = [];
+    const failures2d = await runViewports(
+      twoD.browser, { ...twoViewports, noWebGPU: true }, (line) => lines2d.push(JSON.parse(line)));
+    assert.equal(failures2d, 0);
+    assert.equal(lines2d[0].status, "2d");
+    assert.match(twoD.shots[0], /desktop-2d\.png$/);
+  });
+
+  it("a page close failure is reported and later viewports still run", async () => {
+    const { browser, shots, closed } = fakeBrowser({
+      snap: { painted: 1, failures: [] }, closeFailsOn: 1,
+    });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.equal(shots.length, 2);
+    assert.deepEqual(closed, [1, 2]);
+    assert.equal(lines[0].status, "complete");
+    assert.deepEqual(lines[1], { name: "desktop", cleanupError: "close failed" });
+    assert.equal(lines[2].name, "phone");
+    assert.equal(lines[2].status, "complete");
+  });
+
+  it("a viewport that fails and then fails to close counts once", async () => {
+    const { browser, shots } = fakeBrowser({
+      snap: { painted: 1, failures: [] }, gotoFailsOn: 1, closeFailsOn: 1,
+    });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.equal(shots.length, 1);
+    assert.deepEqual(lines[0], { name: "desktop", error: "goto timed out" });
+    assert.deepEqual(lines[1], { name: "desktop", cleanupError: "close failed" });
+    assert.equal(lines[2].name, "phone");
+  });
+
   it("one failed viewport logs a line and the rest still run", async () => {
     const shots = [];
     const closed = [];
