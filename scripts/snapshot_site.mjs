@@ -79,7 +79,7 @@ export function parseArgs(argv) {
   return { help: false, url, outDir, ...options, viewports };
 }
 
-const HOOK = `(() => {
+export const HOOK = `(() => {
   if (!window.GPUCanvasContext) return;
   const configure = GPUCanvasContext.prototype.configure;
   const getCurrentTexture = GPUCanvasContext.prototype.getCurrentTexture;
@@ -90,41 +90,113 @@ const HOOK = `(() => {
   };
   GPUCanvasContext.prototype.getCurrentTexture = function () {
     const c = this.canvas, cfg = this.__cfg;
-    if (!this.__tex || this.__tex.width !== c.width || this.__tex.height !== c.height) {
+    if (!cfg) return getCurrentTexture.call(this);
+    const stale = !this.__tex || this.__tex.width !== c.width || this.__tex.height !== c.height
+      || this.__texDevice !== cfg.device || this.__texFormat !== cfg.format;
+    if (stale) {
+      if (this.__tex) this.__tex.destroy();
       this.__tex = cfg.device.createTexture({ size: [c.width, c.height], format: cfg.format,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      this.__texDevice = cfg.device;
+      this.__texFormat = cfg.format;
       if (!window.__snapTargets.includes(this)) window.__snapTargets.push(this);
     }
     return this.__tex;
   };
   window.__snap = async () => {
+    let painted = 0;
+    const failures = [];
     for (const ctx of window.__snapTargets) {
-      const tex = ctx.__tex, dev = ctx.__cfg.device, w = tex.width, h = tex.height;
-      const bpr = Math.ceil((w * 4) / 256) * 256;
-      const buf = dev.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      const enc = dev.createCommandEncoder();
-      enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, [w, h]);
-      dev.queue.submit([enc.finish()]);
-      await buf.mapAsync(GPUMapMode.READ);
-      const src = new Uint8Array(buf.getMappedRange());
-      const img = new ImageData(w, h);
-      const bgra = String(ctx.__cfg.format).startsWith("bgra");
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const s = y * bpr + x * 4, d = (y * w + x) * 4;
-        img.data[d] = src[s + (bgra ? 2 : 0)]; img.data[d + 1] = src[s + 1];
-        img.data[d + 2] = src[s + (bgra ? 0 : 2)]; img.data[d + 3] = 255;
+      let buf = null;
+      try {
+        const tex = ctx.__tex, dev = ctx.__cfg.device, w = tex.width, h = tex.height;
+        const bpr = Math.ceil((w * 4) / 256) * 256;
+        buf = dev.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const enc = dev.createCommandEncoder();
+        enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, [w, h]);
+        dev.queue.submit([enc.finish()]);
+        await buf.mapAsync(GPUMapMode.READ);
+        const src = new Uint8Array(buf.getMappedRange());
+        const img = new ImageData(w, h);
+        const bgra = String(ctx.__cfg.format).startsWith("bgra");
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const s = y * bpr + x * 4, d = (y * w + x) * 4;
+          img.data[d] = src[s + (bgra ? 2 : 0)]; img.data[d + 1] = src[s + 1];
+          img.data[d + 2] = src[s + (bgra ? 0 : 2)]; img.data[d + 3] = 255;
+        }
+        const o = document.createElement("canvas");
+        o.width = w; o.height = h;
+        o.getContext("2d").putImageData(img, 0, 0);
+        const r = ctx.canvas.getBoundingClientRect();
+        Object.assign(o.style, { position: "fixed", left: r.left + "px", top: r.top + "px",
+          width: r.width + "px", height: r.height + "px", zIndex: getComputedStyle(ctx.canvas).zIndex, pointerEvents: "none" });
+        if (ctx.__overlay) ctx.__overlay.remove();
+        ctx.canvas.after(o);
+        ctx.__overlay = o;
+        painted += 1;
+      } catch (err) {
+        failures.push(String((err && err.message) || err));
+      } finally {
+        if (buf) {
+          try { buf.unmap(); } catch (_) {}
+          buf.destroy();
+        }
       }
-      const o = document.createElement("canvas");
-      o.width = w; o.height = h;
-      o.getContext("2d").putImageData(img, 0, 0);
-      const r = ctx.canvas.getBoundingClientRect();
-      Object.assign(o.style, { position: "fixed", left: r.left + "px", top: r.top + "px",
-        width: r.width + "px", height: r.height + "px", zIndex: getComputedStyle(ctx.canvas).zIndex, pointerEvents: "none" });
-      ctx.canvas.after(o);
     }
-    return window.__snapTargets.length;
+    return { painted, failures };
   };
 })();`;
+
+// One plain line for the setup error a first run is most likely to hit.
+// Returns null for any other error, which the caller rethrows.
+export function playwrightMissingMessage(err) {
+  if (err && err.code === "MODULE_NOT_FOUND" && String(err.message).includes("'playwright'")) {
+    return "error: playwright is not installed; this script needs Playwright and Chromium";
+  }
+  return null;
+}
+
+// Run every viewport. One failure logs a JSON line and the rest still run.
+// Returns the number of viewports that failed.
+export async function runViewports(browser, options, log = console.log) {
+  const { url, outDir, noWebGPU, full, fieldOnly, viewports } = options;
+  let failures = 0;
+  for (const [name, width, height, dpr] of viewports) {
+    let page = null;
+    try {
+      page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
+      const logs = [];
+      page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
+      page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
+      if (noWebGPU) await page.addInitScript(() => { try { delete Navigator.prototype.gpu; } catch (_) {} });
+      else await page.addInitScript(HOOK);
+      await page.goto(url, { waitUntil: "load" });
+      await page.waitForFunction(() => document.documentElement.dataset.renderer, null, { timeout: 60000 });
+      await page.waitForTimeout(1500);
+      if (fieldOnly) await page.addStyleTag({ content: "body > *:not(canvas){visibility:hidden!important}" });
+      const snapped = noWebGPU
+        ? { painted: 0, failures: [] }
+        : await page.evaluate(() => (window.__snap ? window.__snap() : { painted: 0, failures: [] }));
+      const metrics = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        renderer: document.documentElement.dataset.renderer || "unknown",
+      }));
+      const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
+      await page.screenshot({ path: file, fullPage: full });
+      log(JSON.stringify({
+        name, file, snapped: snapped.painted, snapFailures: snapped.failures,
+        ...metrics, logs: logs.slice(0, 8),
+      }));
+    } catch (err) {
+      failures += 1;
+      log(JSON.stringify({ name, error: String((err && err.message) || err) }));
+    } finally {
+      if (page) await page.close();
+    }
+  }
+  return failures;
+}
 
 
 async function main(argv) {
@@ -141,37 +213,30 @@ async function main(argv) {
     console.log(USAGE);
     return;
   }
-  const { url, outDir, noWebGPU, full, fieldOnly, viewports } = options;
+  const { outDir, noWebGPU } = options;
   const require = createRequire(import.meta.url);
-  const { chromium } = require("playwright");
-  fs.mkdirSync(outDir, { recursive: true });
+  let chromium;
+  try {
+    ({ chromium } = require("playwright"));
+  } catch (err) {
+    const message = playwrightMissingMessage(err);
+    if (!message) throw err;
+    console.error(message);
+    console.error(USAGE);
+    process.exitCode = 2;
+    return;
+  }
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+  } catch (err) {
+    console.error(`error: cannot create out-dir "${outDir}": ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
   const browser = await chromium.launch({ args: noWebGPU ? [] : ["--enable-unsafe-webgpu"] });
   try {
-    for (const [name, width, height, dpr] of viewports) {
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr });
-      try {
-        const logs = [];
-        page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
-        page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
-        if (noWebGPU) await page.addInitScript(() => { try { delete Navigator.prototype.gpu; } catch (_) {} });
-        else await page.addInitScript(HOOK);
-        await page.goto(url, { waitUntil: "load" });
-        await page.waitForFunction(() => document.documentElement.dataset.renderer, null, { timeout: 60000 });
-        await page.waitForTimeout(1500);
-        if (fieldOnly) await page.addStyleTag({ content: "body > *:not(canvas){visibility:hidden!important}" });
-        const snapped = noWebGPU ? 0 : await page.evaluate(() => (window.__snap ? window.__snap() : 0));
-        const metrics = await page.evaluate(() => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
-          renderer: document.documentElement.dataset.renderer || "unknown",
-        }));
-        const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
-        await page.screenshot({ path: file, fullPage: full });
-        console.log(JSON.stringify({ name, file, snapped, ...metrics, logs: logs.slice(0, 8) }));
-      } finally {
-        await page.close();
-      }
-    }
+    const failures = await runViewports(browser, options);
+    if (failures > 0) process.exitCode = 1;
   } finally {
     await browser.close();
   }
