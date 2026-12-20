@@ -1,6 +1,6 @@
 # Weft Off-Chain Gateway & Ledger Simulator (`weft/runtime/gateway`)
 
-Codebase **C5** in [`docs/program/decomposition.md`](../../../docs/program/decomposition.md), implementing Interface **I5** (On-Chain Provenance and Excision ABI) between the local runtime (`C1`, `C2`, `C6`) and the Solidity contract triad (`C4`).
+Codebase **C5** in [`docs/program/decomposition.md`](../../../docs/program/decomposition.md), consuming Interface **I6** (Ledger ABI and events) between the local runtime (`C1`, `C2`, `C6`) and the Solidity contract triad (`C4`).
 
 ## Purpose and boundary
 
