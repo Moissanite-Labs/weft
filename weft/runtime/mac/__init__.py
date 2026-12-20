@@ -2,9 +2,9 @@
 Apple Silicon / Darwin Runtime Module
 =====================================
 Includes:
-  - `metal_loom.py`: Lineage Alpha / Lineage Beta mitosis loop on Apple Silicon MPS.
+  - `metal_loom.py`: compatibility entry point delegating to the C1 plasm cycle.
   - `swarm_loom.py`: Vectorized Plasm Colony micro-swarm and StratifiedSwarmArena.
-  - `darwin_sysctl.py`: Darwin hardware telemetry bridge.
+  - `darwin_sysctl.py`: compatibility entry point re-exporting the C6 host metrics readers.
 """
 
 from .darwin_sysctl import (
