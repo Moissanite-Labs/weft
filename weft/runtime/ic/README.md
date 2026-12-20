@@ -7,11 +7,13 @@ Codebase **C3** in [`docs/program/decomposition.md`](../../../docs/program/decom
 Provide a flat-array Interaction Combinator reducer (`FlatCombinatorVM`) and canonical Binary Combinator Packet (`BCP`, magic `0x57454654`) graph serializer (`bcp_codec.py`):
 
 - **Port-indexed wires (version 2)**: a wire joins two *ports*. For each port the VM stores the peer node (`ports`) and the peer's port (`peer_ports`); `-1` in both marks an open port on the net's boundary. Arity: `ERA` 0, `CON`/`DUP`/`SUP` 2, `VLV`/`FRC` 1.
-- **Pure Lafont basis (`ERA = 0`, `CON = 1`, `DUP = 2`)**: annihilation (`CON-CON`, `DUP(L)-DUP(L)`), commutation (`CON-DUP`, `DUP(L)-DUP(M)` for `L != M`), and erasure (`ERA-ERA`, `ERA` against a binary node). Every rule removes the pair's ports and contracts the paths through them, so wires that loop back into the pair are rewired correctly (#66). The tests do not establish confluence.
-- **Weft extensions (`VLV = 3`, `FRC = 4`, `SUP = 5`)**: `VLV` gates a reduction through `weft.runtime.invariants.verify_tension_bound` and a positive budget. On pass it vanishes and its peer takes its output wire; on failure it becomes `FRC` (no rule) and a new `ERA` is wired to the peer, forming an active pair that erases it. `SUP(L)` annihilates with `SUP(L)` or `DUP(L)` and commutes otherwise.
+- **Pure Lafont basis (`ERA = 0`, `CON = 1`, `DUP = 2`)**: annihilation (`CON(L)-CON(L)`, `DUP(L)-DUP(L)`), commutation (`CON-DUP`, `CON(L)-CON(M)` and `DUP(L)-DUP(M)` for `L != M`), and erasure (`ERA-ERA`, `ERA` against a binary node). Every rule removes the pair's ports and contracts the paths through them, so wires that loop back into the pair are rewired correctly (#66). The tests do not establish confluence.
+- **Weft extensions (`VLV = 3`, `FRC = 4`, `SUP = 5`)**: `VLV` gates a reduction through `weft.runtime.invariants.verify_tension_bound` and a positive budget. On pass it vanishes and its peer takes its output wire; on failure it becomes `FRC` (no rule) and a new `ERA` is wired to the peer, forming an active pair that erases it. `SUP(L)` annihilates with `SUP(L)` or `DUP(L)`. It commutes with `CON` and with `DUP(M)` or `SUP(M)` for `L != M`. `ERA-SUP` erases, `VLV-SUP` goes through the valve, and any pair with `FRC` raises `ValueError`.
 - **Checked interface**: `interact(a, b)` accepts only an active pair, two live nodes whose principal ports are wired together. Anything else raises `ValueError` with no change to the net, trace or snapshot.
 - **Execution record**: the initial graph is snapshotted at the first reduction (or by `snapshot_initial_graph()`), and the graph is then sealed: `alloc_node`, `connect_ports` and `free_node` raise, so every change is a recorded step. `trace_commitment_sha256` hashes the initial BCP graph, the step-log JSON and the final BCP graph with domain separators (`WEFT-IC-EXEC-V2:`).
-- **Replay verifier**: `verify_execution_record(initial_bcp, record)` checks the initial hash, replays every step through `interact` (each must be an active pair giving the recorded op) and compares the final graph and commitment. `verify_execution(initial_bcp, steps, final_bcp, *, strict=True)` (#77) is the same check in the form the issue names: it returns the recomputed commitment and the first failing step. Allocation always takes the lowest free slot, so a graph alone fixes every later step, and replay is exact. The built-in self-test reduces a net with loop-back wires to normal form and passes this verifier.
+- **Replay verifier**: `verify_execution_record(initial_bcp, record)` checks the initial hash, replays every step through `interact` (each must be an active pair giving the recorded op), and compares every recomputed record field with the supplied record, with exact types. Extra keys in the supplied record are not checked. `verify_execution(initial_bcp, steps, final_bcp, *, strict=True)` (#77) returns `status`, `first_failing_step`, `commitment`, and `reasons`. With `strict=False` the recorded op labels are not compared, so a wrong op label can still pass when the replay and final graph match. The commitment is `None` when the replay cannot finish. Allocation always takes the lowest free slot, so a graph alone fixes every later step, and replay is exact. The built-in self-test reduces a net with loop-back wires to normal form and passes this verifier.
+
+Defaults and the rest of the surface: `FlatCombinatorVM(capacity=4096)`, `interact(a, b, tension=22.0, metabolic_budget=100.0)`, and `normalize(max_steps=10_000)`, which reduces the lowest active pair first, skips pairs with `FRC`, and returns the step count. `alloc_node(tag, aux_tag=0)` takes the lowest free slot and requires `aux_tag` in int16 range. `connect_ports` cuts any wire either port already had. `peer`, `live_nodes`, `active_pairs`, and `check_net` read the net without changing it. The package exports 12 names: `BCP_MAGIC`, `BCP_VERSION`, `FlatCombinatorVM`, `serialize_graph_bcp`, `deserialize_graph_bcp`, `graph_state_sha256`, `validate_port_graph`, `replay_execution`, `verify_execution`, `verify_execution_record`, `run_combinator_self_test`, and `run_ic_verification` (an alias of the self-test). A commitment computed with zero reductions has status `FAIL`, while `verify_execution` accepts a zero-step identity record as `PASS`.
 
 Paper 2 studied version 1 at commit `a18fc40`. That copy is frozen in
 [`papers/02-checkable-computation/studied_c3/`](../../../papers/02-checkable-computation/studied_c3/)
@@ -19,7 +21,7 @@ so the paper's numbers still reproduce.
 
 ## BCP storage contract (version 2)
 
-Records keep the 20-byte `<IBBhiii` layout. The byte that version 1 reserved now
+A 12-byte header (`<4sBBHI`: magic, version, flags, count, capacity) comes first. Records keep the 20-byte `<IBBhiii` layout. The byte that version 1 reserved now
 holds the peer ports: bits `2i..2i+1` give which port of node `p_i` the wire
 reaches (`0..2`), or `3` when port `i` is open. Bits 6-7 are zero. Two different
 nets can no longer share one encoding (#52).
@@ -64,8 +66,11 @@ follows the rules; it says nothing about why those steps were chosen.
 ## Verification
 
 ```bash
+python3 -m pip install -r scripts/requirements-ci.txt
 python3 -m unittest discover -s weft/runtime/ic -p 'test_*.py'
 ```
+
+The install step matches CI. `ic_vm.py` imports NumPy, so the test command alone fails on a clean machine without it. The three test files hold 52 test methods (28, 10, and 14).
 
 - `test_ic_vm.py`: each rule, the #66 loop-back cases, crossed vs parallel
   double wires (#52), rejection of non-active pairs, sealing, and a replay
