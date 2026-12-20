@@ -9,7 +9,10 @@ Compute real Ethereum ABI event topic hashes via pure-Python Keccak-256, enforce
 - **Owns**:
   - `keccak256.py`: pure-Python Keccak-f[1600] (`0x01` padding) implementation verified against standard Ethereum test vectors (#20 L7).
   - `gateway.py`: `EVENT_TOPIC_HASHES`, `validate_rpc_endpoint` (localhost-only unless `allow_remote=True`), `load_gateway_private_key`, and `LedgerTriadSimulator`.
-  - `test_gateway.py`: unit and conformance tests for `C4` and `C5`.
+  - `__init__.py`: package exports for the gateway names above.
+  - `test_gateway.py`: unit and conformance tests for `C4` and `C5` (6 test methods).
+  - `test_gateway_boundary.py`: boundary checks for the RPC guard and the ledger simulator (16 test methods).
+  - `test_gateway_revert_atomicity.py`: failed calls leave modeled state and event logs unchanged (6 test methods).
 - **Dependencies**: `weft/runtime/invariants` (`C2`) and Python 3 standard library.
 
 ## Verification
