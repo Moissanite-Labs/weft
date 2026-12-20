@@ -2,7 +2,8 @@
 
 Status: implemented-layout contract and conformance profile, document version 1.
 Tracks issue #78. Producer: C6 (`weft/runtime/telemetry/frame64.py`,
-`harvester.py`, `weft_daemon.py`). Consumers: C7 (`weft/runtime/aywa/web/assets/shaders/dashboard_layout.wgsl`,
+`weft/runtime/telemetry/harvester.py`) and the Aywa daemon
+(`weft/runtime/aywa/weft_daemon.py`). Consumers: C7 (`weft/runtime/aywa/web/assets/shaders/dashboard_layout.wgsl`,
 `weft/runtime/aywa/web/assets/js/weft-loom.js`,
 `weft/runtime/aywa/web/assets/workers/telemetry-worker.js`) and local daemon bridges.
 
@@ -22,13 +23,14 @@ in little-endian byte order (`struct.Struct("<16f")`). Every slot must be finite
 | `5` | `20` | `user_density` | Eido barycentric density in `[0.0, 1.0]` | `1.19e-07` |
 | `6` | `24` | `user_hue` | Eido barycentric hue in `[0.0, 1.0]` | `1.19e-07` |
 | `7` | `28` | `user_contrast` | Eido barycentric contrast in `[0.0, 1.0]` | `1.19e-07` |
-| `8..11` | `32..44` | `node_vel_0.{x,y,z,w}` | Normalized velocity in `[0.0, 1024.0]` | `0.000122` |
-| `12..15` | `48..60` | `node_vel_1.{x,y,z,w}` | Normalized velocity in `[0.0, 1024.0]` | `0.000122` |
+| `8..11` | `32..44` | `node_vel_0.{x,y,z,w}` | Repository velocity, commits per 50, in `[0.0, 1024.0]` | `0.000122` |
+| `12..15` | `48..60` | `node_vel_1.{x,y,z,w}` | Repository velocity, commits per 50, in `[0.0, 1024.0]` | `0.000122` |
 
 Only slot 2's range is enforced by the encoder. The other domains in the
 table are descriptive: `encode_frame_64b_bytes` checks that every slot is
 finite in binary32, and no other slot range. Producers keep the other slots
-inside their domains, and the served shader clamps slot 1.
+inside their domains. The served shader clamps slots 1, 3, 4, 5, 6, and 7
+to `[0.0, 1.0]`.
 
 ## Why slot 2 is a relative clock, never Unix wall-clock time (#78)
 
@@ -51,8 +53,9 @@ epoch chosen by the producer or animation loop:
   frame, or the constant `12.0` under reduced motion.
 - `telemetry-worker.js` writes `performance.now() / 1000` (tab-relative elapsed
   seconds) on each poll. These JS writers do not enforce `[0, 2^23]`.
-- `weft_daemon.py` is a one-shot harvest: slot 2 is the harvest interval
-  (about `0.0006` s on a self-test). Callers may pass `elapsed_seconds`
+- `weft_daemon.py` is a one-shot harvest: slot 2 is the time spent in the
+  `build_unified_64b_frame` call, measured from the call, not from module
+  import. Callers may pass `elapsed_seconds`
   explicitly; values outside `[0.0, 8,388,608.0]` raise `ValueError`.
 - `pack_uniform_frame_64b` and `encode_frame_64b_bytes` reject negative values,
   values that are not finite in binary32, and values above `8,388,608.0` s
@@ -64,4 +67,5 @@ Run from the repository root:
 
 ```sh
 python3 -m unittest discover -s weft/runtime/telemetry -p 'test_*.py'
+python3 -m unittest discover -s weft/runtime/aywa -p 'test_weft_daemon.py'
 ```
