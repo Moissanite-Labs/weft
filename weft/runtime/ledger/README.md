@@ -1,6 +1,6 @@
 # Weft Provenance & Metabolic Ledger Contracts (`weft/runtime/ledger`)
 
-Codebase **C4** in [`docs/program/decomposition.md`](../../../docs/program/decomposition.md), implementing Interface **I5** (On-Chain Provenance and Excision ABI).
+Codebase **C4** in [`docs/program/decomposition.md`](../../../docs/program/decomposition.md), implementing Interface **I6** (Ledger ABI and events).
 
 ## Purpose and boundary
 
