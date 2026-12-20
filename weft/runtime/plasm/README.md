@@ -30,11 +30,26 @@ fixture with little-endian golden samples. `test_plasm.py` compares the producer
 to that fixture and exercises both directions of byte exchange with a separately
 attached raw consumer mapping.
 
+## Modules
+
+- [`plasm.py`](plasm.py): the arena and the cycle described above. [`__init__.py`](__init__.py) re-exports its public names.
+- [`assay_gate.py`](assay_gate.py): the anchored assay gate below. Standalone; no harness calls it yet.
+- [`identifiability_gate.py`](identifiability_gate.py): a multi-probe divergence gate, exact Farkas probe identifiability, Helly-swept synaptic corridors, and a fixed-radix quantizer with a Haar probe refresh. Its header states the source proofs are not re-verified here. Standalone; the cycle does not call it.
+- [`synaptic_flow.py`](synaptic_flow.py): unit-capacity Dinic routing, min-cut certificates, orthogonal mitosis expansion, and exact `fractions.Fraction` certificates. `identifiability_gate.py` imports the quantizer from it. Standalone; the cycle does not call it.
+- [`geosphere_rollback/`](geosphere_rollback/README.md): [`pi16_spec8_lean_bridge.py`](geosphere_rollback/pi16_spec8_lean_bridge.py), 16-byte holonomy checkpoints with rollback and a Spec8 Lean bridge. Its own README gives the scope and the live-Lean boundary. Standalone; the cycle does not call it.
+
+Neither `plasm.py` nor `__init__.py` imports the assay, identifiability, synaptic, or geosphere modules. They sit beside the cycle, tested on their own, until a design decision wires one in.
+
 ## Verification
 
+Install the pinned dependencies first. Both CI jobs that run this suite install them before discovery, and the modules import NumPy while two test files import PyTorch.
+
 ```bash
+python3 -m pip install -r scripts/requirements-ci.txt
 python3 -m unittest discover -s weft/runtime/plasm -p 'test_*.py'
 ```
+
+Discovery runs seven test files: [`test_plasm.py`](test_plasm.py) (arena, cycle, I4 fixture), [`test_assay_gate.py`](test_assay_gate.py), [`test_identifiability_gate.py`](test_identifiability_gate.py), [`test_synaptic_flow.py`](test_synaptic_flow.py), [`test_mps_baseline.py`](test_mps_baseline.py) (the committed Paper 1 MPS baseline file and device selection), [`test_report_ownership.py`](test_report_ownership.py) (report contract and arena ownership, #51), and [`geosphere_rollback/test_pi16_spec8_lean_bridge.py`](geosphere_rollback/test_pi16_spec8_lean_bridge.py) (the live-Lean test skips when `lean` is absent).
 
 ## Anchored assay gate
 
