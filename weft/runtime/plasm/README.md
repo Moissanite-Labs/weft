@@ -42,7 +42,7 @@ Neither `plasm.py` nor `__init__.py` imports the assay, identifiability, synapti
 
 ## Verification
 
-Install the pinned dependencies first. Both CI jobs that run this suite install them before discovery, and the modules import NumPy while two test files import PyTorch.
+Install the pinned dependencies first. Both CI jobs that run this suite install them before discovery, and the modules import NumPy while four test files import PyTorch (three at module level, one inside a test).
 
 ```bash
 python3 -m pip install -r scripts/requirements-ci.txt
