@@ -10,9 +10,11 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import weft_daemon  # noqa: E402
 from weft_daemon import MAX_RELATIVE_CLOCK_SECONDS, build_unified_64b_frame, main  # noqa: E402
 
 
@@ -27,6 +29,16 @@ class TestWeftDaemonElapsedSeconds(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     build_unified_64b_frame(elapsed_seconds=bad)
+
+    def test_default_elapsed_seconds_measures_the_call_not_import(self) -> None:
+        # The clock reads 100.0 at the call start and 100.25 after the
+        # harvest, whatever the import time was. Slot 2 gets the call
+        # interval, 0.25, with no idle time from before the call (#433).
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            weft_daemon.time, "monotonic", side_effect=[100.0, 100.25]
+        ):
+            res = build_unified_64b_frame(tmp)
+        self.assertEqual(res["shm_frame_64b_head"][2], 0.25)
 
     def test_zero_elapsed_seconds_static_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -37,7 +37,6 @@ from weft.runtime.telemetry.host_metrics import (  # noqa: E402
 )
 
 SHM_BRIDGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "data", "moissanite_telemetry.bin")
-_DAEMON_START_MONOTONIC = time.monotonic()
 
 
 def _checked_elapsed_seconds(elapsed_seconds: float | None) -> float | None:
@@ -84,6 +83,10 @@ def build_unified_64b_frame(
         if not out_dir:
             raise ValueError("out_dir must not be empty")
 
+    # Slot 2 default is the time spent in this call, measured from here.
+    # An import-time epoch would put idle time before the call into the
+    # frame and cross the 2^23 s bound in a long-lived importer (#433).
+    call_start_monotonic = time.monotonic()
     hw = read_host_hardware_metrics()
     moiss = harvest_moissanite_telemetry(out_dir, live=live_github)
 
@@ -91,7 +94,7 @@ def build_unified_64b_frame(
     blended_tension = round(0.65 * float(moiss["org_tension"]) + 0.35 * float(hw["cpu_strain"] or 0.0), 4)
     floats[1] = blended_tension
     if rel_s is None:
-        rel_s = max(0.0, time.monotonic() - _DAEMON_START_MONOTONIC)
+        rel_s = max(0.0, time.monotonic() - call_start_monotonic)
         if rel_s > MAX_RELATIVE_CLOCK_SECONDS:
             raise ValueError(
                 f"elapsed_seconds ({rel_s!r}) must be finite relative seconds in "
