@@ -248,6 +248,8 @@ class ManifestValidationTest(unittest.TestCase):
             (("weft", "site_path"), "elsewhere", "weft.site_path must be site"),
             (("lab_site", "sha"), "../..", "lab_site.sha must be 40"),
             (("lab_site", "sha"), "a" * 39, "lab_site.sha must be 40"),
+            (("weft", "site_tree"), "b" * 40 + "\n", "weft.site_tree must be 40"),
+            (("lab_site", "sha"), "a" * 40 + "\n", "lab_site.sha must be 40"),
             (("lab_site", "repo"), "http://github.com/x/y", "must be an https URL"),
             (("lab_site", "repo"), "ext::sh -c id", "whitespace"),
             (("lab_site", "repo"), "--upload-pack=id", "must be an https URL"),
@@ -265,7 +267,12 @@ class ManifestValidationTest(unittest.TestCase):
                 self._assert_manifest_exits(manifest, message)
 
     def test_assert_weft_pin_rejects_bad_shapes(self) -> None:
-        for manifest in ([], {"weft": "x"}, {"weft": {"site_tree": "../.."}}):
+        for manifest in (
+            [],
+            {"weft": "x"},
+            {"weft": {"site_tree": "../.."}},
+            {"weft": {"site_tree": "a" * 40 + "\n"}},
+        ):
             with self.subTest(manifest=manifest):
                 stderr = io.StringIO()
                 with redirect_stderr(stderr), self.assertRaises(SystemExit):
@@ -282,6 +289,7 @@ class FetchAndCopyBoundaryTest(unittest.TestCase):
                 ("/tmp/evil", "https://github.com/x/y.git"),
                 ("a" * 40, "ext::sh -c id"),
                 ("a" * 40, "--upload-pack=id"),
+                ("a" * 40 + "\n", "https://github.com/x/y.git"),
             ]:
                 with self.subTest(sha=sha, repo=repo):
                     with self.assertRaises(ValueError):

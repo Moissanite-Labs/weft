@@ -35,7 +35,7 @@ SC_WEEFT = "https://siliconcordat.com/weft"
 W3FT = "https://w3ft.org"
 
 
-_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+_HEX40 = re.compile(r"^[0-9a-f]{40}\Z")
 _MANIFEST_KEYS = {
     "weft": {"repo", "site_tree", "site_path"},
     "lab_site": {"repo", "sha", "docs_path"},
