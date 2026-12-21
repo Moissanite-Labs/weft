@@ -1,23 +1,25 @@
 # Weft build program
 
 > **Historical charter.** This is the original Weft build program, written while the repository was private
-> (it lived at the repository root as `PROGRAM.md`). On 2026-11-08 the owner asked for the repository to be prepared
-> for public release. Preparation is not publication: changing visibility, public posts and outreach remain owner
-> decisions, tracked in [#64](https://github.com/Moissanite-Labs/weft/issues/64) and
-> [#57](https://github.com/Moissanite-Labs/weft/issues/57). The engineering constraints still apply: evidence before
+> (it lived at the repository root as `PROGRAM.md`; no root `PROGRAM.md` is tracked now, and the root README links
+> this file). On 2026-11-08 the owner asked for the repository to be prepared for public release.
+> Status checked 2026-12-21: weft, weft-corpus, and weft-eido are all public. weft-corpus is archived.
+> weft-eido has Pages on and weft has Pages off. [#64](https://github.com/Moissanite-Labs/weft/issues/64) and
+> [#57](https://github.com/Moissanite-Labs/weft/issues/57) are still open, and the no-outreach bound in #64
+> still stands. The charter issue #1 is still open. The engineering constraints still apply: evidence before
 > claims, nothing deployed live without the owner, and scaffolding only what an issue names. For current
 > sequencing see the [build program](build-program.md) and [convergence plan](convergence-plan.md). Contributor-facing
 > rules are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-Weft is the final-form architecture for Moissanite Labs. This program turns the restored design corpus into issues, repaired software, and internal documents. All of that work stays inside this repository.
+Weft is the final-form architecture for Moissanite Labs. This program turns the restored design corpus into issues, repaired software, and internal documents. All of that work stays inside this repository. (November scope. The corpus now lives in weft-corpus, archived, the visual work in weft-eido, and the file evidence ledger in weft-loom, linked below.)
 
-For the current proposed sequence following Discussion #11 and the 2026-11-08 owner follow-up, see [the convergence plan](convergence-plan.md), [use-now guide](use-now.md), and [variant register](variants.md) (#39). They distinguish six tracks, present evidence, hardware/resource gates, and implementation lineages. The phase lists below preserve the original program; their historical status is not evidence that a task is still pending or that a later capability is complete.
+For the current proposed sequence following Discussion #11 and the 2026-11-08 owner follow-up, see [the convergence plan](convergence-plan.md), [use-now guide](use-now.md), and [variant register](variants.md) (#39, closed 2026-11-08). They distinguish six tracks, present evidence, hardware/resource gates, and implementation lineages. The phase lists below preserve the original program; their historical status is not evidence that a task is still pending or that a later capability is complete.
 
-The complete source review (#49) extends this into a [component-by-component phased build program](build-program.md), [experiment portfolio](experiment-cards.md), [file evidence ledger](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/README.md) and [persistent handoff](resume.md). Use those for current sequencing while preserving this original charter and source lineage.
+The complete source review (#49, closed 2026-11-08) extends this into a [component-by-component phased build program](build-program.md), [experiment portfolio](experiment-cards.md), [file evidence ledger](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/README.md) and [persistent handoff](resume.md). Use those for current sequencing while preserving this original charter and source lineage.
 
 The other repositories remain bridges while hardware and society catch up. This program does not dissolve them, replace them, or apply Weft to them immediately. An organization around Weft may come later. It is not part of this phase.
 
-No public posts, outreach, marketing copy, benchmark write-ups, or Zenodo records are part of this program until that restriction is lifted. (2026-11-09: the owner lifted it for Zenodo records of the software and Papers 0–2, once the repository is public. See [Releasing](releasing.md).) Do not file Weft material into any other repository. This repository is the single source of truth.
+No public posts, outreach, marketing copy, benchmark write-ups, or Zenodo records are part of this program until that restriction is lifted. (2026-11-09: the owner lifted it for Zenodo records of the software and Papers 0–2, once the repository is public. See [Releasing](releasing.md).) Do not file Weft material into any other repository. This repository is the single source of truth. (November rule. The split into weft-corpus, weft-eido, and weft-loom came after; see the status note at the top.)
 
 ## Workstreams
 
@@ -35,9 +37,9 @@ These paths already contain code and are the starting points for extraction:
 
 - `weft/runtime/core`: `weft_plasm.py`, `weft_ic_vm.py`, and `selftest.py`
 - `weft/runtime/aywa`: `weft_daemon.py`, `github_harvester.py`, `dashboard_layout.wgsl`, `index.html`, and telemetry files
-- `weft/browser-sources/widgets`: kinetic typography, mind-palace spatial memory, morphogenetic bioelectric field, neural cellular automata, and the interaction-combinator net (each as `.html` and `.jsx`)
+- `site/widgets/`: kinetic typography, mind-palace spatial memory, morphogenetic bioelectric field, neural cellular automata, and the interaction-combinator net (each as `.html` and `.jsx`, plus an index page; the November path was `weft/browser-sources/widgets`)
 
-Treat the neural-cellular-automata and combinator widgets, plus the Aywa `index.html` and the mind-palace widget, as existing seeds for those lines. Ledger contracts and a Darwin/Mac harness appear in the markdown corpus (for example `mac.md`) and have not been seen as code paths. Those wait for a filed issue, then a scaffold. Do not pre-create those trees.
+Treat the neural-cellular-automata and combinator widgets, plus the Aywa `index.html` and the mind-palace widget, as existing seeds for those lines. Ledger contracts and a Darwin/Mac harness appear in the markdown corpus (for example `mac.md`) and have not been seen as code paths. Those wait for a filed issue, then a scaffold. Do not pre-create those trees. (Both exist now: three contracts in `weft/runtime/ledger/`, and the Mac harness in `weft/runtime/mac/` with `darwin_sysctl.py`, `metal_loom.py`, and `swarm_loom.py`.)
 
 ## Sequencing
 
@@ -63,7 +65,7 @@ Keep the biological names. Membrane, mitosis, apoptosis, homeostasis, Hebbian, a
 
 Exact parallels may not have been reached yet, or not yet enabled by current technology. The names are ideals to iterate toward. Do not drop or rename them because the current code is thinner than the metaphor. A sense of wonder and whimsy is part of how this work is approached.
 
-This follows the direction in https://github.com/Moissanite-Labs/weft/issues/6#issuecomment-6712451917 That comment does not itself name those terms. Keeping them is how this program applies that direction to the earlier instruction to drop or rename them.
+This follows the direction in https://github.com/Moissanite-Labs/weft/issues/6#issuecomment-6712451917 (#6 closed 2026-11-07). That comment does not itself name those terms. Keeping them is how this program applies that direction to the earlier instruction to drop or rename them.
 
 The current hippocampal novelty lattice is implemented as a recency buffer scored by mean distance. The current sympathetic ring is implemented as telemetry. Keep those names as the ideals those implementations iterate toward. Do not rename them away from the vision language just because the present code is simpler.
 
@@ -97,7 +99,7 @@ This is a code repository. It does not inherit a docs-only review rule for the w
 ## First checkpoints
 
 0. A posting path is clear: the assigned posting account is restored, or Alkindus authorizes a specific batch.
-1. The charter issue and this root program file are in the repository.
+1. The charter issue and this root program file are in the repository. (The charter issue #1 is still open. The file now lives at `docs/program/charter.md`.)
 2. The four Phase 1 repair issues are open, with models-as-cells written as an engineering contract and as vision language we keep.
 3. Scaffold only the path named by the first code-repair issue.
 4. The first code repair lands: distance from a stored baseline, with tests. Axiom is consulted. Independent review is required.
@@ -107,7 +109,7 @@ Later, and not gates on checkpoint 4: remaining mathematical-repair issues (Phas
 
 ## Constraints
 
-Keep every deliverable in this repository. Do not route work outward. Do not treat a simulated receipt, a conversation dashboard, or a claim of installation as evidence that software is running or sealed on a chain.
+Keep every deliverable in this repository. Do not route work outward. (November scope; see the status note at the top for the current repository split.) Do not treat a simulated receipt, a conversation dashboard, or a claim of installation as evidence that software is running or sealed on a chain.
 
 Distinguish a stated rule from a rule that the executable path actually checks. Distinguish an implemented behavior from a biological name that names the ideal we iterate toward. Keep the name. Do not claim the implementation has arrived until the evidence is there.
 
