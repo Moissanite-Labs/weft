@@ -318,6 +318,62 @@ class TestWeftPlasm(unittest.TestCase):
         self.assertEqual(adjust_homeostatic_mutation_scale(0.02, 25.0), 0.02)
 
 
+    def test_cycle_arguments_are_checked_at_entry(self) -> None:
+        """Issue #336: bad arguments raise ValueError naming the argument, before any arena work."""
+        import weft.runtime.plasm.plasm as plasm_module
+
+        original_arena = plasm_module.StratifiedAppleSiliconPlasm
+
+        def forbidden_arena(*args, **kwargs):
+            raise AssertionError("arena touched for a rejected argument")
+
+        plasm_module.StratifiedAppleSiliconPlasm = forbidden_arena
+        try:
+            bad_calls = [
+                ({"generations": 2.9}, "generations"),
+                ({"generations": 2.0}, "generations"),
+                ({"generations": "4"}, "generations"),
+                ({"generations": True}, "generations"),
+                ({"generations": None}, "generations"),
+                ({"generations": float("nan")}, "generations"),
+                ({"generations": float("inf")}, "generations"),
+                ({"generations": 0, "cycles": 2.9}, "cycles"),
+                ({"cycles": "2"}, "cycles"),
+                ({"cycles": True}, "cycles"),
+                ({"generations": 0, "initial_budget": float("nan")}, "initial_budget"),
+                ({"generations": 0, "initial_budget": float("inf")}, "initial_budget"),
+                ({"generations": 0, "initial_budget": "50"}, "initial_budget"),
+                ({"generations": 0, "initial_budget": True}, "initial_budget"),
+                ({"generations": 0, "r_invariant": float("nan")}, "r_invariant"),
+                ({"generations": 0, "r_invariant": "1"}, "r_invariant"),
+                ({"generations": 0, "r_invariant": True}, "r_invariant"),
+                ({"generations": 0, "perturbation_seed": 1.9}, "perturbation_seed"),
+                ({"generations": 0, "perturbation_seed": "7"}, "perturbation_seed"),
+                ({"generations": 0, "perturbation_seed": True}, "perturbation_seed"),
+                ({"generations": 0, "perturbation_seed": -1}, "perturbation_seed"),
+                ({"generations": 0, "perturbation_seed": 2**63}, "perturbation_seed"),
+                ({"generations": 0, "seed_phrase": 123}, "seed_phrase"),
+                ({"generations": 0, "seed_phrase": b"x"}, "seed_phrase"),
+                ({"generations": 1, "shm_name": 123}, "shm_name"),
+            ]
+            for kwargs, name in bad_calls:
+                with self.subTest(kwargs=kwargs), self.assertRaises(ValueError) as caught:
+                    run_weft_plasm_cycle(**kwargs)
+                self.assertIn(name, str(caught.exception))
+            # Clean values keep their current results, with no arena touched.
+            report = run_weft_plasm_cycle(generations=0, initial_budget=0.0, r_invariant=0.0, perturbation_seed=0)
+            self.assertEqual(report["status"], "NOOP")
+            self.assertEqual(report["effective_config"]["initial_metabolic_budget"], 0.0)
+            self.assertEqual(report["effective_config"]["r_invariant"], 0.0)
+            self.assertEqual(report["effective_config"]["noise_seed"], 0)
+            report = run_weft_plasm_cycle(generations=5, cycles=0, perturbation_seed=2**63 - 1)
+            self.assertEqual(report["status"], "NOOP")
+            self.assertEqual(report["iterations_requested"], 0)
+            self.assertEqual(report["effective_config"]["noise_seed"], 2**63 - 1)
+            json.dumps(report, allow_nan=False)
+        finally:
+            plasm_module.StratifiedAppleSiliconPlasm = original_arena
+
     def test_small_radius_commits_expected_counts(self) -> None:
         """Issue #74 finding 4: with a small radius the gate binds, so the cycle commits 2 of 12 updates at R = 0.2, 5 at R = 0.3, and 8 at R = 0.39, and every committed distance stays below R.
 

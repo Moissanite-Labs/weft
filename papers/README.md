@@ -42,8 +42,9 @@ ties each PDF to the hashes of its sources. The output is committed so the site 
 You need pandoc 3.1.3 exactly ([release page](https://github.com/jgm/pandoc/releases/tag/3.1.3)), PyYAML, and Playwright with Chromium. Other pandoc releases produce different HTML, so the CI check would fail; the build script refuses to run with any other version, and CI installs the same release.
 
 ```bash
-pip install pyyaml playwright && python3 -m playwright install chromium
-python3 papers/01-models-as-cells/experiments.py   # if you changed the experiments (also needs numpy, torch, matplotlib)
+pip install pyyaml -r scripts/requirements-browser.txt && python3 -m playwright install chromium
+python3 -m pip install -r scripts/requirements-ci.txt   # if you changed the experiments (numpy, torch, matplotlib, networkx)
+python3 papers/01-models-as-cells/experiments.py
 python3 scripts/build_papers.py                    # HTML and PDF
 python3 scripts/build_papers.py --check            # what CI runs
 ```

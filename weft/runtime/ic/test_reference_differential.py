@@ -200,6 +200,83 @@ class TestReferenceConstruction(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     R.random_closed_net(random.Random(1), **kwargs)
 
+    def con_pair(self):
+        R = self.ref
+        net = R.Net()
+        a, b = net.add(R.CON), net.add(R.CON)
+        net.link((a, 0), (b, 0))
+        net.link((a, 1), (b, 1))
+        net.link((a, 2), (b, 2))
+        return net
+
+    def test_reading_a_malformed_net_is_a_clear_error(self):
+        R = self.ref
+        cases = []
+        net = self.con_pair(); net.wire[(0, 0)] = (99, 0); cases.append(net)
+        net = self.con_pair(); net.wire[(0, 0)] = (1, 0.0); cases.append(net)
+        net = self.con_pair(); net.wire[(0, 0)] = (1, False); cases.append(net)
+        net = self.con_pair(); del net.label[0]; cases.append(net)
+        net = self.con_pair(); net.kind[0] = 99; cases.append(net)
+        net = self.con_pair(); net.kind["x"] = R.ERA; net.label["x"] = 0; cases.append(net)
+        for net in cases:
+            with self.subTest(kind=net.kind, wire=net.wire):
+                with self.assertRaises(ValueError):
+                    net.active_pairs()
+                with self.assertRaises(ValueError):
+                    R.is_simple(net)
+        with self.assertRaises(ValueError):
+            R.is_simple(None)
+        partial = R.Net()
+        a, b = partial.add(R.CON), partial.add(R.CON)
+        partial.link((a, 0), (b, 0))
+        with self.assertRaisesRegex(ValueError, "closed net"):
+            R.is_simple(partial)
+
+    def test_reduce_checks_before_rewriting(self):
+        R = self.ref
+        net = self.con_pair()
+        net.wire[(0, 1)] = (99, 1)
+        before = (dict(net.kind), dict(net.label), dict(net.wire))
+        with self.assertRaises(ValueError):
+            net.reduce(0, 1)
+        self.assertEqual((net.kind, net.label, net.wire), before)
+        net = self.con_pair()
+        del net.wire[(1, 1)]
+        with self.assertRaises(ValueError):
+            net.reduce(0, 1)
+        net = self.con_pair()
+        del net.label[0]
+        with self.assertRaises(ValueError):
+            net.reduce(0, 1)
+
+    def test_check_rejects_bad_containers_and_next_id(self):
+        R = self.ref
+        for net in (R.Net(kind=[]), R.Net(label=[]), R.Net(wire=[]),
+                    R.Net(_next="x"), R.Net(_next=True), R.Net(_next=-1)):
+            with self.subTest(net=net):
+                with self.assertRaises(ValueError):
+                    net.check()
+                with self.assertRaises(ValueError):
+                    net.copy()
+        with self.assertRaises(ValueError):
+            R.Net(kind=[]).add(R.ERA)
+        net = R.Net({0: R.ERA, 1: R.ERA}, {0: 0, 1: 0}, [], 2)
+        with self.assertRaises(ValueError):
+            net.link((0, 0), (1, 0))
+        # An empty net with a sound next id still checks clean.
+        R.Net().check()
+        self.assertEqual(R.Net().active_pairs(), [])
+        self.assertTrue(R.is_simple(R.Net()))
+
+    def test_random_closed_net_rejects_bad_rng_and_weight_total(self):
+        R = self.ref
+        for rng in (None, object()):
+            with self.assertRaises(ValueError):
+                R.random_closed_net(rng, 4, False)
+        with self.assertRaises(ValueError):
+            R.random_closed_net(random.Random(1), 4, False,
+                                kinds=(R.CON, R.ERA), weights=(1e308, 1e308))
+
     def test_valid_nets_are_unchanged(self):
         R = self.ref
         for seed in range(20):

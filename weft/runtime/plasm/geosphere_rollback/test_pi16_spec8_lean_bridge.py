@@ -946,5 +946,83 @@ class TestWeftGeospherePi16Spec8LeanR5(unittest.TestCase):
                 self.assertIn(ax, ("propext", "Quot.sound"))
 
 
+    def test_boundary_inputs_fail_typed_not_bare_or_converted(self) -> None:
+        # canonical_json_bytes: no non-JSON literals, no digest collisions
+        self.assertEqual(
+            bridge.canonical_json_bytes({"b": [1, 2.5, True, None, "x"], "a": {}}),
+            b'{"a":{},"b":[1,2.5,true,null,"x"]}',
+        )
+        for bad in (
+            {"a": float("nan")},
+            [float("inf")],
+            {1: "a"},
+            {True: "a"},
+            (1, 2),
+            {"a": (1, 2)},
+            {1, 2},
+            b"ab",
+            {"a": b"ab"},
+        ):
+            with self.assertRaises(bridge.WeftHolonomyError):
+                bridge.canonical_json_bytes(bad)  # type: ignore[arg-type]
+        with self.assertRaises(bridge.WeftHolonomyError):
+            bridge.sha256_hex("abc")  # type: ignore[arg-type]
+        self.assertEqual(
+            bridge.sha256_hex(bytearray(b"abc")), bridge.sha256_hex(b"abc")
+        )
+
+        # quat_mul checks operands like quat_nr_polish does
+        self.assertEqual(
+            bridge.quat_mul((1.0, 0.0, 0.0, 0.0), (0.5, 0.5, 0.5, 0.5)),
+            (0.5, 0.5, 0.5, 0.5),
+        )
+        for bad_p, bad_q in (
+            ("1234", (1, 0, 0, 0)),
+            ((1, 0, 0), (1, 0, 0, 0)),
+            ((True, 0, 0, 0), (1, 0, 0, 0)),
+            ((1, 0, 0, 0), (float("nan"), 0, 0, 0)),
+            (None, (1, 0, 0, 0)),
+        ):
+            with self.assertRaises(bridge.WeftHolonomyError):
+                bridge.quat_mul(bad_p, bad_q)  # type: ignore[arg-type]
+
+        # duplicate horizons, non-checkpoint rollback, non-string seed inputs
+        with self.assertRaises(bridge.WeftHolonomyError):
+            bridge.compute_state_bytes_saved(seq_lens=(512, 512))
+        eng = bridge.Spec8HolonomyEngine()
+        with self.assertRaises(bridge.WeftHolonomyError):
+            eng.rollback_16b(None)  # type: ignore[arg-type]
+        with self.assertRaises(bridge.WeftHolonomyError):
+            eng.synthesize_spec8_branch_arena(123, ["  rfl"] * 8)  # type: ignore[arg-type]
+        with self.assertRaises(bridge.WeftHolonomyError):
+            eng.synthesize_spec8_branch_arena("G", [None] * 8)  # type: ignore[list-item]
+
+        # prefilter and stripper report or raise typed, never bare
+        self.assertEqual(bridge.static_r13b_prefilter(None), ["R00_BAD_SOURCE"])  # type: ignore[arg-type]
+        with self.assertRaises(bridge.WeftHolonomyError):
+            bridge.strip_lean4_source(b"theorem t")  # type: ignore[arg-type]
+
+        # axiom parser: only the two shapes Lean prints verify
+        for bad_stdout in (
+            "'Spec8Live.g2' depends on axioms: []",
+            "'Spec8Live.g2' depends on axioms: [propext, propext]",
+            "'Spec8Live.g2' depends on axioms: [propext,]",
+            "'Spec8Live.g2' depends on axioms: [propext,, Quot.sound]",
+            "'Spec8Live.g2' does not depend on any axioms\x0b",
+            "'Spec8Live.g2' does not depend on any axioms\u2028'evil' does not depend on any axioms",
+        ):
+            ok_b, _st_b, _r_b, _ax_b = bridge.parse_lean4_print_axioms(
+                bad_stdout, "Spec8Live.g2"
+            )
+            self.assertFalse(ok_b, bad_stdout)
+        ok_n, st_n, _r_n, _ax_n = bridge.parse_lean4_print_axioms(None, "Spec8Live.g2")  # type: ignore[arg-type]
+        self.assertEqual((ok_n, st_n), (False, "R13B_AXIOM_STDOUT_BAD"))
+        ok_c, _st_c, _r_c, ax_c = bridge.parse_lean4_print_axioms(
+            "'Spec8Live.g2' depends on axioms: [propext, Quot.sound]\r\n", "Spec8Live.g2"
+        )
+        self.assertEqual((ok_c, ax_c), (True, ["propext", "Quot.sound"]))
+
+
+
 if __name__ == "__main__":
     unittest.main()

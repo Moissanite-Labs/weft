@@ -79,10 +79,11 @@ network beyond installing packages, and nothing touches a blockchain.
 git clone https://github.com/Moissanite-Labs/weft
 cd weft
 python3 -m venv .venv && . .venv/bin/activate
-pip install numpy torch
+pip install -r scripts/requirements-ci.txt
 ```
 
-Run what CI runs:
+Run the core checks. CI runs these and more; the full set is in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
 python -m unittest discover -s weft/runtime/invariants -p 'test_*.py'   # C2: safety gate, Python + C11
@@ -159,8 +160,7 @@ Contributions that make a claim testable, or show that one is wrong, are the mos
 Start with [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a DCO sign-off (`git commit -s`). Good places to begin:
 [#43](https://github.com/Moissanite-Labs/weft/issues/43),
 [#44](https://github.com/Moissanite-Labs/weft/issues/44),
-[#45](https://github.com/Moissanite-Labs/weft/issues/45),
-[#51](https://github.com/Moissanite-Labs/weft/issues/51) and
+[#45](https://github.com/Moissanite-Labs/weft/issues/45) and
 [#52](https://github.com/Moissanite-Labs/weft/issues/52).
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in

@@ -95,3 +95,286 @@ describe("command line", () => {
     assert.deepEqual(fs.readdirSync(dir), []);
   });
 });
+
+import vm from "node:vm";
+import { HOOK, playwrightMissingMessage, runViewports } from "./snapshot_site.mjs";
+
+// Fake GPU objects, enough to run the hook string the way a page would.
+function hookWorld(failDevice = "") {
+  const overlays = [];
+  const buffers = [];
+  class Ctx {
+    constructor(width, height) {
+      this.canvas = {
+        width, height,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
+        after: (o) => overlays.push(o),
+      };
+    }
+    configure() {}
+    getCurrentTexture() { return "original"; }
+  }
+  const device = (name) => ({
+    name,
+    created: [],
+    createTexture(o) {
+      const tex = {
+        format: o.format, width: o.size[0], height: o.size[1], device: name,
+        destroyed: false, destroy() { this.destroyed = true; },
+      };
+      this.created.push(tex);
+      return tex;
+    },
+    createBuffer(o) {
+      const buf = {
+        size: o.size, unmapped: false, destroyed: false,
+        mapAsync: async () => { if (name === failDevice) throw new Error("map failed"); },
+        getMappedRange: () => new ArrayBuffer(o.size),
+        unmap() { this.unmapped = true; },
+        destroy() { this.destroyed = true; },
+      };
+      buffers.push(buf);
+      return buf;
+    },
+    createCommandEncoder: () => ({ copyTextureToBuffer() {}, finish: () => ({}) }),
+    queue: { submit() {} },
+  });
+  const sandbox = {
+    window: { GPUCanvasContext: Ctx },
+    GPUCanvasContext: Ctx,
+    GPUTextureUsage: { RENDER_ATTACHMENT: 1, COPY_SRC: 2 },
+    GPUBufferUsage: { COPY_DST: 1, MAP_READ: 2 },
+    GPUMapMode: { READ: 1 },
+    ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } },
+    document: {
+      createElement: () => {
+        const o = {
+          style: {},
+          getContext: () => ({ putImageData() {} }),
+          remove() {
+            const i = overlays.indexOf(o);
+            if (i >= 0) overlays.splice(i, 1);
+          },
+        };
+        return o;
+      },
+    },
+    getComputedStyle: () => ({ zIndex: "auto" }),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(HOOK, sandbox);
+  return { Ctx, device, overlays, buffers, window: sandbox.window };
+}
+
+describe("hook", () => {
+  it("a reconfigured canvas gets a texture in the new format on the new device", () => {
+    const { Ctx, device } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    const d1 = device("d1");
+    const d2 = device("d2");
+    ctx.configure({ device: d1, format: "bgra8unorm", usage: 1 });
+    const first = ctx.getCurrentTexture();
+    ctx.configure({ device: d2, format: "rgba8unorm", usage: 1 });
+    const second = ctx.getCurrentTexture();
+    assert.notEqual(second, first);
+    assert.equal(second.format, "rgba8unorm");
+    assert.equal(second.device, "d2");
+    assert.equal(first.destroyed, true);
+    assert.equal(ctx.getCurrentTexture(), second);
+  });
+
+  it("a resize destroys the replaced texture", () => {
+    const { Ctx, device } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    ctx.configure({ device: device("d"), format: "rgba8unorm", usage: 1 });
+    const first = ctx.getCurrentTexture();
+    ctx.canvas.width = 8;
+    const second = ctx.getCurrentTexture();
+    assert.equal(second.width, 8);
+    assert.equal(first.destroyed, true);
+  });
+
+  it("before configure it falls through to the original method", () => {
+    const { Ctx } = hookWorld();
+    assert.equal(new Ctx(4, 4).getCurrentTexture(), "original");
+  });
+
+  it("one failing target still paints the rest and reports the failure", async () => {
+    const { Ctx, device, overlays, buffers, window } = hookWorld("bad");
+    for (const name of ["bad", "good"]) {
+      const ctx = new Ctx(4, 4);
+      ctx.configure({ device: device(name), format: "rgba8unorm", usage: 1 });
+      ctx.getCurrentTexture();
+    }
+    const result = await window.__snap();
+    assert.equal(result.painted, 1);
+    assert.deepEqual([...result.failures], ["map failed"]);
+    assert.equal(overlays.length, 1);
+    assert.equal(buffers.length, 2);
+    assert.ok(buffers.every((b) => b.unmapped && b.destroyed));
+  });
+
+  it("a second snap replaces the overlay instead of stacking one", async () => {
+    const { Ctx, device, overlays, window } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    ctx.configure({ device: device("d"), format: "rgba8unorm", usage: 1 });
+    ctx.getCurrentTexture();
+    await window.__snap();
+    await window.__snap();
+    assert.equal(overlays.length, 1);
+  });
+});
+
+describe("runViewports", () => {
+  // Fake browser: each page returns the given snap result, then metrics.
+  function fakeBrowser({ snap, closeFailsOn = 0, gotoFailsOn = 0 }) {
+    const shots = [];
+    const closed = [];
+    let pageNumber = 0;
+    const browser = {
+      newPage: async () => {
+        pageNumber += 1;
+        const mine = pageNumber;
+        let evaluates = 0;
+        return {
+          on() {},
+          addInitScript: async () => {},
+          goto: async () => { if (mine === gotoFailsOn) throw new Error("goto timed out"); },
+          waitForFunction: async () => {},
+          waitForTimeout: async () => {},
+          evaluate: async () => {
+            evaluates += 1;
+            return evaluates === 1
+              ? snap
+              : { scrollWidth: 390, clientWidth: 390, renderer: "webgpu" };
+          },
+          screenshot: async ({ path: file }) => shots.push(file),
+          close: async () => {
+            closed.push(mine);
+            if (mine === closeFailsOn) throw new Error("close failed");
+          },
+        };
+      },
+    };
+    return { browser, shots, closed };
+  }
+  const twoViewports = {
+    url: "http://localhost:8765/", outDir: "out", noWebGPU: false,
+    full: false, fieldOnly: false,
+    viewports: [["desktop", 1440, 900, 1], ["phone", 390, 844, 3]],
+  };
+
+  it("a WebGPU readback failure keeps the shot, logs incomplete, and fails the viewport", async () => {
+    const { browser, shots } = fakeBrowser({ snap: { painted: 0, failures: ["map failed"] } });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 2);
+    assert.equal(shots.length, 2);
+    assert.equal(lines[0].status, "incomplete");
+    assert.equal(lines[0].snapped, 0);
+    assert.deepEqual(lines[0].snapFailures, ["map failed"]);
+    assert.equal(lines[1].status, "incomplete");
+  });
+
+  it("a partial paint with a failure is incomplete, and the 2D path is separate", async () => {
+    const partial = fakeBrowser({ snap: { painted: 1, failures: ["map failed"] } });
+    const lines = [];
+    const failures = await runViewports(partial.browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 2);
+    assert.equal(lines[0].status, "incomplete");
+    assert.equal(lines[0].snapped, 1);
+
+    const twoD = fakeBrowser({ snap: { painted: 0, failures: [] } });
+    const lines2d = [];
+    const failures2d = await runViewports(
+      twoD.browser, { ...twoViewports, noWebGPU: true }, (line) => lines2d.push(JSON.parse(line)));
+    assert.equal(failures2d, 0);
+    assert.equal(lines2d[0].status, "2d");
+    assert.match(twoD.shots[0], /desktop-2d\.png$/);
+  });
+
+  it("a page close failure is reported and later viewports still run", async () => {
+    const { browser, shots, closed } = fakeBrowser({
+      snap: { painted: 1, failures: [] }, closeFailsOn: 1,
+    });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.equal(shots.length, 2);
+    assert.deepEqual(closed, [1, 2]);
+    assert.equal(lines[0].status, "complete");
+    assert.deepEqual(lines[1], { name: "desktop", cleanupError: "close failed" });
+    assert.equal(lines[2].name, "phone");
+    assert.equal(lines[2].status, "complete");
+  });
+
+  it("a viewport that fails and then fails to close counts once", async () => {
+    const { browser, shots } = fakeBrowser({
+      snap: { painted: 1, failures: [] }, gotoFailsOn: 1, closeFailsOn: 1,
+    });
+    const lines = [];
+    const failures = await runViewports(browser, twoViewports, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.equal(shots.length, 1);
+    assert.deepEqual(lines[0], { name: "desktop", error: "goto timed out" });
+    assert.deepEqual(lines[1], { name: "desktop", cleanupError: "close failed" });
+    assert.equal(lines[2].name, "phone");
+  });
+
+  it("one failed viewport logs a line and the rest still run", async () => {
+    const shots = [];
+    const closed = [];
+    let pageNumber = 0;
+    const browser = {
+      newPage: async () => {
+        pageNumber += 1;
+        const mine = pageNumber;
+        let evaluates = 0;
+        return {
+          on() {},
+          addInitScript: async () => {},
+          goto: async () => { if (mine === 1) throw new Error("goto timed out"); },
+          waitForFunction: async () => {},
+          waitForTimeout: async () => {},
+          evaluate: async () => {
+            evaluates += 1;
+            return evaluates === 1
+              ? { painted: 1, failures: [] }
+              : { scrollWidth: 390, clientWidth: 390, renderer: "webgpu" };
+          },
+          screenshot: async ({ path: file }) => shots.push(file),
+          close: async () => closed.push(mine),
+        };
+      },
+    };
+    const lines = [];
+    const failures = await runViewports(browser, {
+      url: "http://localhost:8765/", outDir: "out", noWebGPU: false,
+      full: false, fieldOnly: false,
+      viewports: [["desktop", 1440, 900, 1], ["phone", 390, 844, 3]],
+    }, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.deepEqual(lines[0], { name: "desktop", error: "goto timed out" });
+    assert.equal(lines[1].name, "phone");
+    assert.equal(lines[1].snapped, 1);
+    assert.deepEqual(lines[1].snapFailures, []);
+    assert.equal(shots.length, 1);
+    assert.match(shots[0], /phone\.png$/);
+    assert.deepEqual(closed, [1, 2]);
+  });
+});
+
+describe("playwrightMissingMessage", () => {
+  it("names the missing module in one line", () => {
+    const err = new Error("Cannot find module 'playwright'");
+    err.code = "MODULE_NOT_FOUND";
+    assert.match(playwrightMissingMessage(err), /playwright is not installed/);
+  });
+
+  it("leaves other errors alone", () => {
+    assert.equal(playwrightMissingMessage(new Error("boom")), null);
+    const other = new Error("Cannot find module 'left-pad'");
+    other.code = "MODULE_NOT_FOUND";
+    assert.equal(playwrightMissingMessage(other), null);
+  });
+});

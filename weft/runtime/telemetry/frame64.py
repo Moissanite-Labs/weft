@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import numbers
 import struct
+from collections.abc import Mapping
 from typing import Any, Dict, List, Sequence, Tuple
 
 FRAME64_STRUCT = struct.Struct("<16f")
@@ -65,18 +66,49 @@ def _as_float32(value: float) -> float:
     return packed
 
 
-def float32_ulp_spacing(value: float) -> float:
-    """Return the IEEE-754 binary32 spacing (`ulp`) at `value`."""
+def _checked_real(name: str, value: float) -> float:
+    """Return `value` as a float, or raise ValueError naming `name`.
+
+    The value must be a real number. Bool is rejected: it is not a
+    measurement. Strings and other convertible types are rejected too,
+    so the value a caller passes is the value that is checked (#340).
+    Finiteness is the caller's check, since float32_ulp_spacing accepts
+    NaN and infinity inputs.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise ValueError(f"{name} must be a real number, got {value!r}")
     try:
-        packed = _as_float32(value)
-    except ValueError:
-        # NaN / Inf / overflow: spacing is not a finite width.
-        if not math.isfinite(float(value)):
-            return float("inf")
-        raise
+        return float(value)
+    except OverflowError:
+        raise ValueError(f"{name} must be finite, got {value!r}") from None
+
+
+def _checked_finite(name: str, value: float) -> float:
+    """Return `value` as a finite float, or raise ValueError naming `name`."""
+    checked = _checked_real(name, value)
+    if not math.isfinite(checked):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return checked
+
+
+def float32_ulp_spacing(value: float) -> float:
+    """Return the IEEE-754 binary32 spacing (`ulp`) at `value`.
+
+    NaN and infinity inputs return infinity: their spacing is not a
+    finite width. A finite value too large for binary32 raises
+    ValueError. The largest finite binary32 has a finite spacing, taken
+    from the step below it, since the step above it is infinity (#340).
+    """
+    checked = _checked_real("float32_ulp_spacing value", value)
+    if not math.isfinite(checked):
+        return float("inf")
+    packed = _as_float32(checked)
     bits = struct.unpack("<I", struct.pack("<f", abs(packed)))[0]
     next_val = struct.unpack("<f", struct.pack("<I", bits + 1))[0]
-    return float(next_val - abs(packed))
+    if math.isfinite(next_val):
+        return float(next_val - abs(packed))
+    prev_val = struct.unpack("<f", struct.pack("<I", bits - 1))[0]
+    return float(abs(packed) - prev_val)
 
 
 def compute_gini(values: Sequence[float]) -> float:
@@ -89,14 +121,7 @@ def compute_gini(values: Sequence[float]) -> float:
     """
     checked = []
     for x in values:
-        if isinstance(x, bool) or not isinstance(x, numbers.Real):
-            raise ValueError(f"compute_gini values must be real numbers, got {x!r}")
-        try:
-            value = float(x)
-        except OverflowError:
-            raise ValueError(f"compute_gini values must be finite, got {x!r}") from None
-        if not math.isfinite(value):
-            raise ValueError(f"compute_gini values must be finite, got {x!r}")
+        value = _checked_finite("compute_gini values", x)
         checked.append(max(0.0, value))
     arr = sorted(checked)
     n = len(arr)
@@ -108,6 +133,14 @@ def compute_gini(values: Sequence[float]) -> float:
     return float((2.0 * cum) / (n * total) - (n + 1.0) / n)
 
 
+BARYCENTRIC_DEFAULTS: Dict[str, float] = {
+    "rounding": 0.18,
+    "density": 0.55,
+    "hue": 0.22,
+    "contrast": 0.12,
+}
+
+
 def pack_uniform_frame_64b(
     *,
     active_nodes: float,
@@ -117,39 +150,86 @@ def pack_uniform_frame_64b(
     barycentric: Dict[str, float],
     velocities: Sequence[float],
 ) -> List[float]:
-    t_rel = float(system_time)
-    if not math.isfinite(t_rel) or t_rel < 0.0 or t_rel > MAX_RELATIVE_CLOCK_SECONDS:
+    """Return the sixteen frame values for the given measurements.
+
+    Every value must be a finite real number, checked before any
+    conversion (#340). Only slot 2 has an enforced range; the other
+    slot domains in I1 stay descriptive. Missing barycentric keys take
+    their defaults, unknown keys raise, and fewer than eight velocities
+    pad with 0.0. A ninth velocity raises instead of dropping silently.
+    """
+    t_rel = _checked_finite("system_time", system_time)
+    if t_rel < 0.0 or t_rel > MAX_RELATIVE_CLOCK_SECONDS:
         raise ValueError(
             f"system_time ({system_time!r}) must be finite relative elapsed seconds in "
             f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}], not a Unix wall-clock timestamp (#78)"
         )
-    vels = list(velocities)[:8]
-    while len(vels) < 8:
-        vels.append(0.0)
+    if not isinstance(barycentric, Mapping):
+        raise ValueError(f"barycentric must be a mapping, got {barycentric!r}")
+    unknown = sorted(set(barycentric) - set(BARYCENTRIC_DEFAULTS), key=repr)
+    if unknown:
+        raise ValueError(
+            f"barycentric has unknown keys {unknown!r}; "
+            f"known keys are {sorted(BARYCENTRIC_DEFAULTS)!r}"
+        )
+    if isinstance(velocities, (str, bytes, bytearray, Mapping)):
+        raise ValueError(f"velocities must be a sequence of numbers, got {velocities!r}")
+    try:
+        vels = list(velocities)
+    except TypeError:
+        raise ValueError(
+            f"velocities must be a sequence of numbers, got {velocities!r}"
+        ) from None
+    if len(vels) > 8:
+        raise ValueError(f"velocities holds at most 8 values, got {len(vels)}")
+    checked_vels = [
+        _checked_finite(f"velocities[{i}]", v) for i, v in enumerate(vels)
+    ]
+    while len(checked_vels) < 8:
+        checked_vels.append(0.0)
     return [
-        float(active_nodes),
-        float(org_tension),
+        _checked_finite("active_nodes", active_nodes),
+        _checked_finite("org_tension", org_tension),
         t_rel,
-        float(gini_index),
-        float(barycentric.get("rounding", 0.18)),
-        float(barycentric.get("density", 0.55)),
-        float(barycentric.get("hue", 0.22)),
-        float(barycentric.get("contrast", 0.12)),
-        *[round(float(v), 4) for v in vels[:8]],
+        _checked_finite("gini_index", gini_index),
+        *[
+            _checked_finite(
+                f"barycentric[{key!r}]", barycentric.get(key, default)
+            )
+            for key, default in BARYCENTRIC_DEFAULTS.items()
+        ],
+        *[round(v, 4) for v in checked_vels],
     ]
 
 
 def encode_frame_64b_bytes(floats_16: Sequence[float]) -> bytes:
-    if len(floats_16) != 16:
-        raise ValueError(f"Expected 16 floats, got {len(floats_16)}")
+    """Encode sixteen finite real numbers as the 64-byte frame.
+
+    Strings, bytes, and bools are not numbers here (#340). Only slot 2
+    has an enforced range; every slot must be finite in binary32.
+    """
+    if isinstance(floats_16, (str, bytes, bytearray, Mapping)):
+        raise ValueError(
+            f"Expected 16 floats, got {type(floats_16).__name__} {floats_16!r}"
+        )
     try:
-        vals = [_as_float32(x) for x in floats_16]
+        values = list(floats_16)
+    except TypeError:
+        raise ValueError(f"Expected 16 floats, got {floats_16!r}") from None
+    if len(values) != 16:
+        raise ValueError(f"Expected 16 floats, got {len(values)}")
+    checked = [
+        _checked_finite(f"slot {i} ({FRAME64_SLOT_SPECS[i]['name']})", x)
+        for i, x in enumerate(values)
+    ]
+    try:
+        vals = [_as_float32(x) for x in checked]
     except ValueError as exc:
         raise ValueError("All 16 frame64 floats must be finite in IEEE-754 binary32") from exc
     # Check the input value, not the binary32 rounding of it: 8388608.4
     # rounds to the inclusive endpoint in binary32, and pack_uniform_frame_64b
     # rejects it, so encode must reject it too (#237).
-    raw_system_time = float(floats_16[2])
+    raw_system_time = checked[2]
     if raw_system_time < 0.0 or raw_system_time > MAX_RELATIVE_CLOCK_SECONDS:
         raise ValueError(
             f"Slot 2 system_time ({raw_system_time!r}) exceeds relative-clock domain "
@@ -159,6 +239,25 @@ def encode_frame_64b_bytes(floats_16: Sequence[float]) -> bytes:
 
 
 def decode_frame_64b_bytes(blob: bytes) -> List[float]:
+    """Decode a 64-byte frame, rejecting values encode would reject.
+
+    A non-finite slot or a slot 2 outside the relative clock range
+    raises ValueError naming the slot (#340), so a decoded frame
+    always re-encodes.
+    """
+    if not isinstance(blob, (bytes, bytearray, memoryview)):
+        raise ValueError(f"Expected 64 bytes, got {type(blob).__name__} {blob!r}")
     if len(blob) != FRAME64_STRUCT.size:
         raise ValueError(f"Expected 64 bytes, got {len(blob)}")
-    return list(FRAME64_STRUCT.unpack(blob))
+    values = list(FRAME64_STRUCT.unpack(bytes(blob)))
+    for i, value in enumerate(values):
+        if not math.isfinite(value):
+            raise ValueError(
+                f"Slot {i} ({FRAME64_SLOT_SPECS[i]['name']}) is not finite: {value!r}"
+            )
+    if values[2] < 0.0 or values[2] > MAX_RELATIVE_CLOCK_SECONDS:
+        raise ValueError(
+            f"Slot 2 system_time ({values[2]!r}) exceeds relative-clock domain "
+            f"[0.0, {MAX_RELATIVE_CLOCK_SECONDS:.1f}] (#78)"
+        )
+    return values

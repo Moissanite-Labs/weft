@@ -5,8 +5,14 @@ The network is mocked. Each test feeds one response body, or one body per
 page, and checks what comes back or what error is raised.
 """
 
+import contextlib
+import io
 import json
+import os
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from weft.runtime.telemetry import harvester
@@ -127,6 +133,141 @@ class TestFetchLiveOrgRepos(unittest.TestCase):
             with self.subTest(org=org):
                 with self.assertRaises(ValueError):
                     _fetch([], org=org)
+
+
+_LIVE_NODE = {
+    "name": "x",
+    "role": "r",
+    "commits": 1,
+    "prs": 1,
+    "issues": 0,
+    "layer": "substrate",
+    "tension": 0.1,
+}
+
+
+class TestHarvestArguments(unittest.TestCase):
+    """Argument checks for harvest_moissanite_telemetry and main (#346)."""
+
+    def _harvest(self, env=None, **kwargs):
+        calls = []
+
+        def fake_fetch(*args, **fetch_kwargs):
+            calls.append((args, fetch_kwargs))
+            return [dict(_LIVE_NODE)]
+
+        with mock.patch.object(harvester, "fetch_live_org_repos", fake_fetch):
+            with mock.patch.dict(os.environ, env or {}, clear=False):
+                if env is None:
+                    os.environ.pop("WEFT_GITHUB_LIVE", None)
+                payload = harvester.harvest_moissanite_telemetry(**kwargs)
+        return payload, calls
+
+    def test_live_must_be_bool_or_none(self):
+        for live in ["false", "0", "yes", 1, 0, 1.0, [], [1]]:
+            with self.subTest(live=live):
+                with self.assertRaisesRegex(ValueError, "live"):
+                    self._harvest(live=live)
+
+    def test_live_bool_still_decides(self):
+        payload, calls = self._harvest(live=True)
+        self.assertEqual(payload["source"], "github-api")
+        self.assertEqual(len(calls), 1)
+        payload, calls = self._harvest(live=False)
+        self.assertEqual(payload["source"], "fixture")
+        self.assertEqual(calls, [])
+
+    def test_env_value_matched_without_case(self):
+        for value in ["1", "true", "TRUE", "True", "yes", "YES", " true "]:
+            with self.subTest(value=value):
+                payload, calls = self._harvest(env={"WEFT_GITHUB_LIVE": value})
+                self.assertEqual(payload["source"], "github-api")
+                self.assertEqual(len(calls), 1)
+        for value in ["0", "false", "on", ""]:
+            with self.subTest(value=value):
+                payload, calls = self._harvest(env={"WEFT_GITHUB_LIVE": value})
+                self.assertEqual(payload["source"], "fixture")
+                self.assertEqual(calls, [])
+
+    def test_main_reads_env_when_flag_absent(self):
+        calls = []
+
+        def fake_fetch(*args, **kwargs):
+            calls.append(1)
+            return [dict(_LIVE_NODE)]
+
+        for argv, env, source in [
+            (["harvester.py"], {"WEFT_GITHUB_LIVE": "1"}, "github-api"),
+            (["harvester.py"], {}, "fixture"),
+            (["harvester.py", "--live"], {}, "github-api"),
+        ]:
+            with self.subTest(argv=argv, env=env):
+                calls.clear()
+                out = io.StringIO()
+                with mock.patch.object(
+                    harvester, "fetch_live_org_repos", fake_fetch
+                ), mock.patch.dict(os.environ, env, clear=False), mock.patch.object(
+                    sys, "argv", argv
+                ):
+                    if not env:
+                        os.environ.pop("WEFT_GITHUB_LIVE", None)
+                    with contextlib.redirect_stdout(out):
+                        self.assertEqual(harvester.main(), 0)
+                self.assertEqual(json.loads(out.getvalue())["source"], source)
+                self.assertEqual(len(calls), 1 if source == "github-api" else 0)
+
+    def test_out_dir_checked_before_fetch(self):
+        for out_dir in [123, 1.5, ["x"], "", b"/tmp/x"]:
+            with self.subTest(out_dir=out_dir):
+                with self.assertRaisesRegex(ValueError, "out_dir"):
+                    self._harvest(out_dir=out_dir, live=True)
+
+    def test_out_dir_path_writes_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payload, _ = self._harvest(out_dir=Path(tmp), live=False)
+            self.assertEqual(payload["source"], "fixture")
+            for name in (
+                "moissanite_telemetry.json",
+                "moissanite_telemetry.bin",
+                "telemetry.jsonl",
+            ):
+                self.assertTrue((Path(tmp) / name).is_file(), name)
+
+
+class TestFetchArguments(unittest.TestCase):
+    """Timeout, org, and count checks in fetch_live_org_repos (#346)."""
+
+    def test_timeout_must_be_finite_and_above_zero(self):
+        for timeout in [None, "10", 0, -1, float("nan"), float("inf"), True]:
+            with self.subTest(timeout=timeout):
+                with mock.patch.object(
+                    harvester.urllib.request, "urlopen"
+                ) as urlopen:
+                    with self.assertRaisesRegex(ValueError, "timeout"):
+                        harvester.fetch_live_org_repos(timeout=timeout)
+                urlopen.assert_not_called()
+
+    def test_valid_timeout_reaches_urlopen(self):
+        seen = {}
+
+        def fake_urlopen(req, timeout=None):
+            seen["timeout"] = timeout
+            return _Response([])
+
+        with mock.patch.object(harvester.urllib.request, "urlopen", fake_urlopen):
+            self.assertEqual(harvester.fetch_live_org_repos(timeout=3), [])
+        self.assertEqual(seen["timeout"], 3)
+
+    def test_org_trailing_newline_rejected(self):
+        with self.assertRaisesRegex(ValueError, "org"):
+            _fetch([], org="abc\n")
+
+    def test_huge_issue_count_caps_tension(self):
+        nodes, _ = _fetch(
+            [{"name": "a", "open_issues_count": 10**400, "size": 10}]
+        )
+        self.assertEqual(nodes[0]["tension"], 0.84)
+        self.assertEqual(nodes[0]["issues"], 10**400)
 
 
 if __name__ == "__main__":

@@ -99,3 +99,28 @@ test("parser rejects duplicate and non-finite metrics", async () => {
     assert.equal(await verifySym2pLine(line), false);
   }
 });
+
+test("a __proto__ metric is kept as a normal key", async () => {
+  // The Python encoder emits this name; its pattern is [A-Za-z0-9_]+.
+  const payload = "[s-exp (__proto__ 1.0) (tension 0.5)]";
+  const line = ":01:03:0001" + payload + (await digestSha256Hex(payload));
+  const parsed = parseSym2pLine(line);
+  assert.deepEqual(Object.keys(parsed.metrics), ["__proto__", "tension"]);
+  assert.equal(parsed.metrics["__proto__"], 1.0);
+  assert.equal(Object.getPrototypeOf(parsed.metrics), Object.prototype);
+  assert.equal(JSON.stringify(parsed.metrics), '{"__proto__":1,"tension":0.5}');
+  assert.equal(await verifySym2pLine(line), true);
+});
+
+test("a duplicate __proto__ metric is rejected", async () => {
+  const payload = "[s-exp (__proto__ 1) (__proto__ 2)]";
+  const line = ":01:03:0001" + payload + (await digestSha256Hex(payload));
+  assert.throws(() => parseSym2pLine(line), /appears more than once/);
+  assert.equal(await verifySym2pLine(line), false);
+});
+
+test("digestSha256Hex requires a string", async () => {
+  for (const bad of [123, null, ["a", "b"], { toString: () => "x" }]) {
+    await assert.rejects(() => digestSha256Hex(bad), /expects a string/);
+  }
+});

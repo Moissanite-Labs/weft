@@ -34,7 +34,8 @@ static int run_differential_stream(const char *bin_path) {
         return 1;
     }
     uint32_t count = 0;
-    if (fread(&count, sizeof(uint32_t), 1, fp) != 1) {
+    if (fread(&count, sizeof(uint32_t), 1, fp) != 1 || count == 0U) {
+        fprintf(stderr, "differential stream must carry at least one vector\n");
         fclose(fp);
         return 1;
     }
@@ -43,6 +44,11 @@ static int run_differential_stream(const char *bin_path) {
     for (uint32_t idx = 0; idx < count; ++idx) {
         diff_vec_hdr_t h;
         if (fread(&h, sizeof(diff_vec_hdr_t), 1, fp) != 1) {
+            fclose(fp);
+            return 1;
+        }
+        if (h.length == 0U || h.has_mask > 1U || h.expected_ok > 1U) {
+            fprintf(stderr, "differential vector %u has a zero length or a flag outside 0/1\n", h.vec_id);
             fclose(fp);
             return 1;
         }
@@ -61,6 +67,16 @@ static int run_differential_stream(const char *bin_path) {
             free(bw); free(cw); free(mask);
             fclose(fp);
             return 1;
+        }
+        if (h.has_mask) {
+            for (size_t i = 0; i < n; ++i) {
+                if (mask[i] > 1U) {
+                    fprintf(stderr, "differential vector %u mask entry %zu is outside 0/1\n", h.vec_id, i);
+                    free(bw); free(cw); free(mask);
+                    fclose(fp);
+                    return 1;
+                }
+            }
         }
 
         double dist_d = 0.0;
@@ -87,7 +103,7 @@ static int run_differential_stream(const char *bin_path) {
             if (derr > max_abs_dist_err) {
                 max_abs_dist_err = derr;
             }
-            if (derr > 1e-9) {
+            if (!(derr <= 1e-9)) {
                 fprintf(stderr, "Tolerance mismatch at vec %u: derr=%.3e\n",
                         h.vec_id, derr);
                 free(bw); free(cw); free(mask);
@@ -105,6 +121,11 @@ static int run_differential_stream(const char *bin_path) {
         free(bw);
         free(cw);
         free(mask);
+    }
+    if (fgetc(fp) != EOF) {
+        fprintf(stderr, "differential stream has bytes after the last vector\n");
+        fclose(fp);
+        return 1;
     }
     fclose(fp);
     printf("C_DIFFERENTIAL_PASS count=%u max_abs_dist_err=%.3e tol=1.000e-09\n", count, max_abs_dist_err);
@@ -150,29 +171,111 @@ static bool consume_char_if(JsonCursor *c, char ch) {
     return false;
 }
 
+static unsigned parse_hex4(JsonCursor *c) {
+    unsigned value = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (c->pos >= c->len) fail_at(c, "unterminated unicode escape");
+        char ch = c->src[c->pos++];
+        value <<= 4;
+        if (ch >= '0' && ch <= '9') value |= (unsigned)(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') value |= (unsigned)(ch - 'a' + 10);
+        else if (ch >= 'A' && ch <= 'F') value |= (unsigned)(ch - 'A' + 10);
+        else fail_at(c, "bad hex digit in unicode escape");
+    }
+    return value;
+}
+
+static void append_utf8(JsonCursor *c, char *out, size_t cap, size_t *n, unsigned cp) {
+    char bytes[4];
+    size_t count = 0;
+    if (cp < 0x80U) {
+        bytes[count++] = (char)cp;
+    } else if (cp < 0x800U) {
+        bytes[count++] = (char)(0xC0U | (cp >> 6));
+        bytes[count++] = (char)(0x80U | (cp & 0x3FU));
+    } else if (cp < 0x10000U) {
+        bytes[count++] = (char)(0xE0U | (cp >> 12));
+        bytes[count++] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+        bytes[count++] = (char)(0x80U | (cp & 0x3FU));
+    } else {
+        bytes[count++] = (char)(0xF0U | (cp >> 18));
+        bytes[count++] = (char)(0x80U | ((cp >> 12) & 0x3FU));
+        bytes[count++] = (char)(0x80U | ((cp >> 6) & 0x3FU));
+        bytes[count++] = (char)(0x80U | (cp & 0x3FU));
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (*n + 1 >= cap) fail_at(c, "string exceeds buffer");
+        out[(*n)++] = bytes[i];
+    }
+}
+
 static void parse_string(JsonCursor *c, char *out, size_t cap) {
     expect_char(c, '"');
     size_t n = 0;
-    while (c->pos < c->len && c->src[c->pos] != '"') {
-        char ch = c->src[c->pos++];
-        if (ch == '\\') {
-            if (c->pos >= c->len) fail_at(c, "unterminated escape");
-            ch = c->src[c->pos++];
+    for (;;) {
+        if (c->pos >= c->len) fail_at(c, "unterminated string");
+        unsigned char ch = (unsigned char)c->src[c->pos++];
+        if (ch == '"') break;
+        if (ch < 0x20U) fail_at(c, "raw control character in string");
+        if (ch != '\\') {
+            if (n + 1 >= cap) fail_at(c, "string exceeds buffer");
+            out[n++] = (char)ch;
+            continue;
         }
-        if (n + 1 >= cap) fail_at(c, "string exceeds buffer");
-        out[n++] = ch;
+        if (c->pos >= c->len) fail_at(c, "unterminated escape");
+        char esc = c->src[c->pos++];
+        switch (esc) {
+            case '"': case '\\': case '/':
+                if (n + 1 >= cap) fail_at(c, "string exceeds buffer");
+                out[n++] = esc;
+                break;
+            case 'b': append_utf8(c, out, cap, &n, '\b'); break;
+            case 'f': append_utf8(c, out, cap, &n, '\f'); break;
+            case 'n': append_utf8(c, out, cap, &n, '\n'); break;
+            case 'r': append_utf8(c, out, cap, &n, '\r'); break;
+            case 't': append_utf8(c, out, cap, &n, '\t'); break;
+            case 'u': {
+                unsigned cp = parse_hex4(c);
+                if (cp >= 0xD800U && cp <= 0xDBFFU) {
+                    if (c->pos + 2 > c->len || c->src[c->pos] != '\\' || c->src[c->pos + 1] != 'u') {
+                        fail_at(c, "lone high surrogate in string");
+                    }
+                    c->pos += 2;
+                    unsigned low = parse_hex4(c);
+                    if (low < 0xDC00U || low > 0xDFFFU) fail_at(c, "lone high surrogate in string");
+                    cp = 0x10000U + ((cp - 0xD800U) << 10) + (low - 0xDC00U);
+                } else if (cp >= 0xDC00U && cp <= 0xDFFFU) {
+                    fail_at(c, "lone low surrogate in string");
+                }
+                if (cp == 0U) fail_at(c, "nul character in string");
+                append_utf8(c, out, cap, &n, cp);
+                break;
+            }
+            default:
+                fail_at(c, "invalid escape in string");
+        }
     }
-    expect_char(c, '"');
     out[n] = '\0';
+}
+
+static void mark_seen(JsonCursor *c, unsigned *seen, unsigned bit, const char *key) {
+    if ((*seen & bit) != 0U) {
+        char buf[160];
+        snprintf(buf, sizeof(buf), "duplicate key '%s'", key);
+        fail_at(c, buf);
+    }
+    *seen |= bit;
 }
 
 static bool parse_bool(JsonCursor *c) {
     skip_ws(c);
-    if (c->pos + 4 <= c->len && strncmp(c->src + c->pos, "true", 4) == 0) {
+    if (c->pos + 4 <= c->len && strncmp(c->src + c->pos, "true", 4) == 0 &&
+        (c->pos + 4 == c->len || !(isalnum((unsigned char)c->src[c->pos + 4]) || c->src[c->pos + 4] == '_'))) {
         c->pos += 4;
         return true;
     }
-    if (c->pos + 5 <= c->len && strncmp(c->src + c->pos, "false", 5) == 0) {
+    if (c->pos + 5 <= c->len && strncmp(c->src + c->pos, "false", 5) == 0 &&
+        (c->pos + 5 == c->len || !(isalnum((unsigned char)c->src[c->pos + 5]) || c->src[c->pos + 5] == '_'))) {
         c->pos += 5;
         return false;
     }
@@ -190,21 +293,50 @@ static double parse_number_or_special(JsonCursor *c) {
         if (strcmp(tok, "-Inf") == 0) return -INFINITY;
         fail_at(c, "unknown string float token");
     }
-    char *endptr = NULL;
-    double val = strtod(c->src + c->pos, &endptr);
-    if (endptr == c->src + c->pos) fail_at(c, "expected number");
-    c->pos = (size_t)(endptr - c->src);
+    size_t start = c->pos;
+    if (c->pos < c->len && c->src[c->pos] == '-') c->pos++;
+    if (c->pos >= c->len) fail_at(c, "expected number");
+    if (c->src[c->pos] == '0') {
+        c->pos++;
+    } else if (c->src[c->pos] >= '1' && c->src[c->pos] <= '9') {
+        while (c->pos < c->len && isdigit((unsigned char)c->src[c->pos])) c->pos++;
+    } else {
+        fail_at(c, "expected number");
+    }
+    if (c->pos < c->len && c->src[c->pos] == '.') {
+        c->pos++;
+        if (c->pos >= c->len || !isdigit((unsigned char)c->src[c->pos])) fail_at(c, "expected digit after decimal point");
+        while (c->pos < c->len && isdigit((unsigned char)c->src[c->pos])) c->pos++;
+    }
+    if (c->pos < c->len && (c->src[c->pos] == 'e' || c->src[c->pos] == 'E')) {
+        c->pos++;
+        if (c->pos < c->len && (c->src[c->pos] == '+' || c->src[c->pos] == '-')) c->pos++;
+        if (c->pos >= c->len || !isdigit((unsigned char)c->src[c->pos])) fail_at(c, "expected digit in exponent");
+        while (c->pos < c->len && isdigit((unsigned char)c->src[c->pos])) c->pos++;
+    }
+    char buf[128];
+    size_t n = c->pos - start;
+    if (n >= sizeof(buf)) fail_at(c, "number token too long");
+    memcpy(buf, c->src + start, n);
+    buf[n] = '\0';
+    double val = strtod(buf, NULL);
+    if (isinf(val)) fail_at(c, "number overflows double; write \"Inf\" for infinity");
     return val;
 }
 
 static uint64_t parse_u64(JsonCursor *c) {
     skip_ws(c);
-    if (c->pos < c->len && c->src[c->pos] == '-') fail_at(c, "negative uint64");
-    char *endptr = NULL;
-    unsigned long long val = strtoull(c->src + c->pos, &endptr, 10);
-    if (endptr == c->src + c->pos) fail_at(c, "expected uint64");
-    c->pos = (size_t)(endptr - c->src);
-    return (uint64_t)val;
+    if (c->pos >= c->len || !isdigit((unsigned char)c->src[c->pos])) fail_at(c, "expected uint64");
+    if (c->src[c->pos] == '0' && c->pos + 1 < c->len && isdigit((unsigned char)c->src[c->pos + 1])) {
+        fail_at(c, "leading zero in uint64");
+    }
+    uint64_t val = 0;
+    while (c->pos < c->len && isdigit((unsigned char)c->src[c->pos])) {
+        unsigned digit = (unsigned)(c->src[c->pos++] - '0');
+        if (val > (UINT64_MAX - digit) / 10U) fail_at(c, "uint64 overflow");
+        val = val * 10U + digit;
+    }
+    return val;
 }
 
 static size_t parse_u8_array(JsonCursor *c, uint8_t *out, size_t cap) {
@@ -265,34 +397,37 @@ static void assert_close_f32(const char *vec_name, const char *field, float got,
 static void check_constants_object(JsonCursor *c) {
     expect_char(c, '{');
     unsigned seen = 0;
-    while (!consume_char_if(c, '}')) {
-        char key[MAX_STR_LEN];
-        parse_string(c, key, sizeof(key));
-        expect_char(c, ':');
-        if (strcmp(key, "R_INVARIANT") == 0) {
-            assert_close_f32("constants", key, WEFT_R_INVARIANT_DEFAULT, parse_number_or_special(c), 1e-6f);
-            seen |= 1U << 0;
-        } else if (strcmp(key, "TENSION_MAX") == 0) {
-            assert_close_f32("constants", key, WEFT_TENSION_MAX_DEFAULT, parse_number_or_special(c), 1e-6f);
-            seen |= 1U << 1;
-        } else if (strcmp(key, "HOMEOSTATIC_TENSION_MIN") == 0) {
-            assert_close_f32("constants", key, WEFT_HOMEOSTATIC_MIN_DEFAULT, parse_number_or_special(c), 1e-6f);
-            seen |= 1U << 2;
-        } else if (strcmp(key, "HOMEOSTATIC_TENSION_MAX") == 0) {
-            assert_close_f32("constants", key, WEFT_HOMEOSTATIC_MAX_DEFAULT, parse_number_or_special(c), 1e-6f);
-            seen |= 1U << 3;
-        } else if (strcmp(key, "ROYALTY_UPSTREAM_BPS") == 0) {
-            uint64_t v = parse_u64(c);
-            if (v != WEFT_ROYALTY_UPSTREAM_BPS) fail_at(c, "ROYALTY_UPSTREAM_BPS mismatch");
-            seen |= 1U << 4;
-        } else if (strcmp(key, "ROYALTY_WEAVER_BPS") == 0) {
-            uint64_t v = parse_u64(c);
-            if (v + WEFT_ROYALTY_UPSTREAM_BPS != 10000ULL) fail_at(c, "ROYALTY_WEAVER_BPS mismatch");
-            seen |= 1U << 5;
-        } else {
-            fail_at(c, "unexpected constant key");
+    if (!consume_char_if(c, '}')) {
+        for (;;) {
+            char key[MAX_STR_LEN];
+            parse_string(c, key, sizeof(key));
+            expect_char(c, ':');
+            if (strcmp(key, "R_INVARIANT") == 0) {
+                mark_seen(c, &seen, 1U << 0, key);
+                assert_close_f32("constants", key, WEFT_R_INVARIANT_DEFAULT, parse_number_or_special(c), 1e-6f);
+            } else if (strcmp(key, "TENSION_MAX") == 0) {
+                mark_seen(c, &seen, 1U << 1, key);
+                assert_close_f32("constants", key, WEFT_TENSION_MAX_DEFAULT, parse_number_or_special(c), 1e-6f);
+            } else if (strcmp(key, "HOMEOSTATIC_TENSION_MIN") == 0) {
+                mark_seen(c, &seen, 1U << 2, key);
+                assert_close_f32("constants", key, WEFT_HOMEOSTATIC_MIN_DEFAULT, parse_number_or_special(c), 1e-6f);
+            } else if (strcmp(key, "HOMEOSTATIC_TENSION_MAX") == 0) {
+                mark_seen(c, &seen, 1U << 3, key);
+                assert_close_f32("constants", key, WEFT_HOMEOSTATIC_MAX_DEFAULT, parse_number_or_special(c), 1e-6f);
+            } else if (strcmp(key, "ROYALTY_UPSTREAM_BPS") == 0) {
+                mark_seen(c, &seen, 1U << 4, key);
+                uint64_t v = parse_u64(c);
+                if (v != WEFT_ROYALTY_UPSTREAM_BPS) fail_at(c, "ROYALTY_UPSTREAM_BPS mismatch");
+            } else if (strcmp(key, "ROYALTY_WEAVER_BPS") == 0) {
+                mark_seen(c, &seen, 1U << 5, key);
+                uint64_t v = parse_u64(c);
+                if (v + WEFT_ROYALTY_UPSTREAM_BPS != 10000ULL) fail_at(c, "ROYALTY_WEAVER_BPS mismatch");
+            } else {
+                fail_at(c, "unexpected constant key");
+            }
+            if (consume_char_if(c, '}')) break;
+            expect_char(c, ',');
         }
-        consume_char_if(c, ',');
     }
     if (seen != 0x3FU) fail_at(c, "missing required constant in constants block");
 }
@@ -315,39 +450,55 @@ static size_t run_weight_vectors(JsonCursor *c) {
         uint8_t locked_mask[MAX_ARRAY_LEN];
         size_t mask_len = 0;
         bool has_locked_mask = false;
+        unsigned seen = 0;
 
-        while (!consume_char_if(c, '}')) {
-            char key[MAX_STR_LEN];
-            parse_string(c, key, sizeof(key));
-            expect_char(c, ':');
-            if (strcmp(key, "name") == 0) {
-                parse_string(c, name, sizeof(name));
-            } else if (strcmp(key, "baseline") == 0) {
-                base_len = parse_float_array(c, base, MAX_ARRAY_LEN);
-            } else if (strcmp(key, "candidate") == 0) {
-                cand_len = parse_float_array(c, cand, MAX_ARRAY_LEN);
-            } else if (strcmp(key, "locked_mask") == 0) {
-                mask_len = parse_u8_array(c, locked_mask, MAX_ARRAY_LEN);
-                has_locked_mask = true;
-            } else if (strcmp(key, "r_invariant") == 0) {
-                r_inv = (float)parse_number_or_special(c);
-            } else if (strcmp(key, "budget") == 0) {
-                budget = (float)parse_number_or_special(c);
-            } else if (strcmp(key, "cost") == 0) {
-                cost = (float)parse_number_or_special(c);
-            } else if (strcmp(key, "expected_accepted") == 0) {
-                expected_accepted = parse_bool(c);
-            } else if (strcmp(key, "expected_distance") == 0) {
-                expected_distance = parse_number_or_special(c);
-            } else if (strcmp(key, "expected_remaining_budget") == 0) {
-                expected_rem = parse_number_or_special(c);
-            } else if (strcmp(key, "expected_reason") == 0) {
-                parse_string(c, expected_reason, sizeof(expected_reason));
-            } else {
-                fail_at(c, "unexpected key in weight_update_vectors");
+        if (!consume_char_if(c, '}')) {
+            for (;;) {
+                char key[MAX_STR_LEN];
+                parse_string(c, key, sizeof(key));
+                expect_char(c, ':');
+                if (strcmp(key, "name") == 0) {
+                    mark_seen(c, &seen, 1U << 0, key);
+                    parse_string(c, name, sizeof(name));
+                } else if (strcmp(key, "baseline") == 0) {
+                    mark_seen(c, &seen, 1U << 1, key);
+                    base_len = parse_float_array(c, base, MAX_ARRAY_LEN);
+                } else if (strcmp(key, "candidate") == 0) {
+                    mark_seen(c, &seen, 1U << 2, key);
+                    cand_len = parse_float_array(c, cand, MAX_ARRAY_LEN);
+                } else if (strcmp(key, "locked_mask") == 0) {
+                    mark_seen(c, &seen, 1U << 3, key);
+                    mask_len = parse_u8_array(c, locked_mask, MAX_ARRAY_LEN);
+                    has_locked_mask = true;
+                } else if (strcmp(key, "r_invariant") == 0) {
+                    mark_seen(c, &seen, 1U << 4, key);
+                    r_inv = (float)parse_number_or_special(c);
+                } else if (strcmp(key, "budget") == 0) {
+                    mark_seen(c, &seen, 1U << 5, key);
+                    budget = (float)parse_number_or_special(c);
+                } else if (strcmp(key, "cost") == 0) {
+                    mark_seen(c, &seen, 1U << 6, key);
+                    cost = (float)parse_number_or_special(c);
+                } else if (strcmp(key, "expected_accepted") == 0) {
+                    mark_seen(c, &seen, 1U << 7, key);
+                    expected_accepted = parse_bool(c);
+                } else if (strcmp(key, "expected_distance") == 0) {
+                    mark_seen(c, &seen, 1U << 8, key);
+                    expected_distance = parse_number_or_special(c);
+                } else if (strcmp(key, "expected_remaining_budget") == 0) {
+                    mark_seen(c, &seen, 1U << 9, key);
+                    expected_rem = parse_number_or_special(c);
+                } else if (strcmp(key, "expected_reason") == 0) {
+                    mark_seen(c, &seen, 1U << 10, key);
+                    parse_string(c, expected_reason, sizeof(expected_reason));
+                } else {
+                    fail_at(c, "unexpected key in weight_update_vectors");
+                }
+                if (consume_char_if(c, '}')) break;
+                expect_char(c, ',');
             }
-            consume_char_if(c, ',');
         }
+        if ((seen & 0x7F7U) != 0x7F7U) fail_at(c, "weight vector is missing a required field");
 
         if (base_len != cand_len) {
             fprintf(stderr, "[%s] C11 signature takes single length, got %zu vs %zu\n", name, base_len, cand_len);
@@ -388,28 +539,39 @@ static size_t run_tension_vectors(JsonCursor *c) {
         char name[MAX_STR_LEN] = "";
         float tension = 0.0f, max_tension = 0.0f;
         bool exp_acc = false, exp_homeo = false, exp_exc = false;
+        unsigned seen = 0;
 
-        while (!consume_char_if(c, '}')) {
-            char key[MAX_STR_LEN];
-            parse_string(c, key, sizeof(key));
-            expect_char(c, ':');
-            if (strcmp(key, "name") == 0) {
-                parse_string(c, name, sizeof(name));
-            } else if (strcmp(key, "tension") == 0) {
-                tension = (float)parse_number_or_special(c);
-            } else if (strcmp(key, "max_tension") == 0) {
-                max_tension = (float)parse_number_or_special(c);
-            } else if (strcmp(key, "expected_accepted") == 0) {
-                exp_acc = parse_bool(c);
-            } else if (strcmp(key, "expected_homeostatic") == 0) {
-                exp_homeo = parse_bool(c);
-            } else if (strcmp(key, "expected_excision") == 0) {
-                exp_exc = parse_bool(c);
-            } else {
-                fail_at(c, "unexpected key in tension_vectors");
+        if (!consume_char_if(c, '}')) {
+            for (;;) {
+                char key[MAX_STR_LEN];
+                parse_string(c, key, sizeof(key));
+                expect_char(c, ':');
+                if (strcmp(key, "name") == 0) {
+                    mark_seen(c, &seen, 1U << 0, key);
+                    parse_string(c, name, sizeof(name));
+                } else if (strcmp(key, "tension") == 0) {
+                    mark_seen(c, &seen, 1U << 1, key);
+                    tension = (float)parse_number_or_special(c);
+                } else if (strcmp(key, "max_tension") == 0) {
+                    mark_seen(c, &seen, 1U << 2, key);
+                    max_tension = (float)parse_number_or_special(c);
+                } else if (strcmp(key, "expected_accepted") == 0) {
+                    mark_seen(c, &seen, 1U << 3, key);
+                    exp_acc = parse_bool(c);
+                } else if (strcmp(key, "expected_homeostatic") == 0) {
+                    mark_seen(c, &seen, 1U << 4, key);
+                    exp_homeo = parse_bool(c);
+                } else if (strcmp(key, "expected_excision") == 0) {
+                    mark_seen(c, &seen, 1U << 5, key);
+                    exp_exc = parse_bool(c);
+                } else {
+                    fail_at(c, "unexpected key in tension_vectors");
+                }
+                if (consume_char_if(c, '}')) break;
+                expect_char(c, ',');
             }
-            consume_char_if(c, ',');
         }
+        if (seen != 0x3FU) fail_at(c, "tension vector is missing a required field");
 
         bool got_homeo = false, got_exc = false;
         bool got_acc = weft_verify_tension_bound(tension, max_tension, &got_homeo, &got_exc);
@@ -435,30 +597,41 @@ static size_t run_royalty_vectors(JsonCursor *c) {
         expect_char(c, '{');
         char name[MAX_STR_LEN] = "";
         uint64_t gross = 0, bps = 0, exp_up = 0, exp_wv = 0;
+        unsigned seen = 0;
 
-        while (!consume_char_if(c, '}')) {
-            char key[MAX_STR_LEN];
-            parse_string(c, key, sizeof(key));
-            expect_char(c, ':');
-            if (strcmp(key, "name") == 0) {
-                parse_string(c, name, sizeof(name));
-            } else if (strcmp(key, "gross_wei") == 0) {
-                gross = parse_u64(c);
-            } else if (strcmp(key, "upstream_bps") == 0) {
-                bps = parse_u64(c);
-            } else if (strcmp(key, "expected_upstream_wei") == 0) {
-                exp_up = parse_u64(c);
-            } else if (strcmp(key, "expected_weaver_wei") == 0) {
-                exp_wv = parse_u64(c);
-            } else if (strcmp(key, "python_error") == 0) {
-                /* Marker for the Python test (it raises where C clamps). */
-                char ignored[MAX_STR_LEN];
-                parse_string(c, ignored, sizeof(ignored));
-            } else {
-                fail_at(c, "unexpected key in royalty_vectors");
+        if (!consume_char_if(c, '}')) {
+            for (;;) {
+                char key[MAX_STR_LEN];
+                parse_string(c, key, sizeof(key));
+                expect_char(c, ':');
+                if (strcmp(key, "name") == 0) {
+                    mark_seen(c, &seen, 1U << 0, key);
+                    parse_string(c, name, sizeof(name));
+                } else if (strcmp(key, "gross_wei") == 0) {
+                    mark_seen(c, &seen, 1U << 1, key);
+                    gross = parse_u64(c);
+                } else if (strcmp(key, "upstream_bps") == 0) {
+                    mark_seen(c, &seen, 1U << 2, key);
+                    bps = parse_u64(c);
+                } else if (strcmp(key, "expected_upstream_wei") == 0) {
+                    mark_seen(c, &seen, 1U << 3, key);
+                    exp_up = parse_u64(c);
+                } else if (strcmp(key, "expected_weaver_wei") == 0) {
+                    mark_seen(c, &seen, 1U << 4, key);
+                    exp_wv = parse_u64(c);
+                } else if (strcmp(key, "python_error") == 0) {
+                    mark_seen(c, &seen, 1U << 5, key);
+                    /* Marker for the Python test (it raises where C clamps). */
+                    char ignored[MAX_STR_LEN];
+                    parse_string(c, ignored, sizeof(ignored));
+                } else {
+                    fail_at(c, "unexpected key in royalty_vectors");
+                }
+                if (consume_char_if(c, '}')) break;
+                expect_char(c, ',');
             }
-            consume_char_if(c, ',');
         }
+        if ((seen & 0x1FU) != 0x1FU) fail_at(c, "royalty vector is missing a required field");
 
         uint64_t got_up = 0, got_wv = 0;
         weft_royalty_split_u64(gross, bps, &got_up, &got_wv);
@@ -499,6 +672,17 @@ static bool path_looks_like_json(const char *path) {
         return false;
     }
     int ch = fgetc(fp);
+    if (ch == 0xEF) {
+        /* A UTF-8 byte order mark before the opening brace. */
+        if (fgetc(fp) != 0xBB || fgetc(fp) != 0xBF) {
+            fclose(fp);
+            return false;
+        }
+        ch = fgetc(fp);
+    }
+    while (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+        ch = fgetc(fp);
+    }
     fclose(fp);
     return ch == '{';
 }
@@ -532,38 +716,54 @@ static int run_vectors_from_json(const char *path) {
     buf[nread] = '\0';
 
     JsonCursor cur = {buf, 0U, nread};
+    if (nread >= 3U && (unsigned char)buf[0] == 0xEFU &&
+        (unsigned char)buf[1] == 0xBBU && (unsigned char)buf[2] == 0xBFU) {
+        cur.pos = 3U;
+    }
     expect_char(&cur, '{');
 
     size_t n_weight = 0, n_tension = 0, n_royalty = 0;
-    bool saw_schema = false, saw_constants = false;
+    unsigned seen = 0;
 
-    while (!consume_char_if(&cur, '}')) {
-        char key[MAX_STR_LEN];
-        parse_string(&cur, key, sizeof(key));
-        expect_char(&cur, ':');
-        if (strcmp(key, "schema") == 0) {
-            char schema[MAX_STR_LEN];
-            parse_string(&cur, schema, sizeof(schema));
-            if (strcmp(schema, "WEFT-INVARIANTS/1.0") != 0) {
-                fail_at(&cur, "unexpected schema version");
+    if (!consume_char_if(&cur, '}')) {
+        for (;;) {
+            char key[MAX_STR_LEN];
+            parse_string(&cur, key, sizeof(key));
+            expect_char(&cur, ':');
+            if (strcmp(key, "schema") == 0) {
+                mark_seen(&cur, &seen, 1U << 0, key);
+                char schema[MAX_STR_LEN];
+                parse_string(&cur, schema, sizeof(schema));
+                if (strcmp(schema, "WEFT-INVARIANTS/1.0") != 0) {
+                    fail_at(&cur, "unexpected schema version");
+                }
+            } else if (strcmp(key, "constants") == 0) {
+                mark_seen(&cur, &seen, 1U << 1, key);
+                check_constants_object(&cur);
+            } else if (strcmp(key, "weight_update_vectors") == 0) {
+                mark_seen(&cur, &seen, 1U << 2, key);
+                n_weight = run_weight_vectors(&cur);
+            } else if (strcmp(key, "tension_vectors") == 0) {
+                mark_seen(&cur, &seen, 1U << 3, key);
+                n_tension = run_tension_vectors(&cur);
+            } else if (strcmp(key, "royalty_vectors") == 0) {
+                mark_seen(&cur, &seen, 1U << 4, key);
+                n_royalty = run_royalty_vectors(&cur);
+            } else {
+                fail_at(&cur, "unexpected top-level key in vectors.json");
             }
-            saw_schema = true;
-        } else if (strcmp(key, "constants") == 0) {
-            check_constants_object(&cur);
-            saw_constants = true;
-        } else if (strcmp(key, "weight_update_vectors") == 0) {
-            n_weight = run_weight_vectors(&cur);
-        } else if (strcmp(key, "tension_vectors") == 0) {
-            n_tension = run_tension_vectors(&cur);
-        } else if (strcmp(key, "royalty_vectors") == 0) {
-            n_royalty = run_royalty_vectors(&cur);
-        } else {
-            fail_at(&cur, "unexpected top-level key in vectors.json");
+            if (consume_char_if(&cur, '}')) break;
+            expect_char(&cur, ',');
         }
-        consume_char_if(&cur, ',');
+    }
+    skip_ws(&cur);
+    if (cur.pos != cur.len) {
+        fail_at(&cur, "content after the closing brace of vectors.json");
     }
 
     free(buf);
+    bool saw_schema = (seen & (1U << 0)) != 0U;
+    bool saw_constants = (seen & (1U << 1)) != 0U;
     if (!saw_schema || !saw_constants || n_weight == 0 || n_tension == 0 || n_royalty == 0) {
         fprintf(stderr, "Incomplete vector sections in %s\n", path);
         return 1;

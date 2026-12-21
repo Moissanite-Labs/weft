@@ -13,7 +13,11 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from sym2p_codec import encode_sym2p_line, parse_sym2p_line  # noqa: E402
+from sym2p_codec import (  # noqa: E402
+    encode_sym2p_line,
+    parse_sym2p_line,
+    telemetry_payload_from_harvest,
+)
 
 # Shared with test_sym2p_parse.mjs so both languages are held to the same bytes.
 GOLDEN_LINE = (
@@ -134,6 +138,43 @@ class Sym2pRoundTrip(unittest.TestCase):
         for line in bad:
             with self.subTest(line=line), self.assertRaises(ValueError):
                 parse_sym2p_line(line)
+
+
+class HarvestPayload(unittest.TestCase):
+    GOOD = {"active_nodes": 19, "org_tension": 0.24, "gini_index": 0.28}
+
+    def test_clean_harvest_encodes_the_three_metrics(self):
+        parsed = parse_sym2p_line(telemetry_payload_from_harvest(dict(self.GOOD)))
+        self.assertEqual(parsed["metrics"], {"active_nodes": 19, "tension": 0.24, "gini": 0.28})
+        self.assertTrue(parsed["hash_valid"])
+
+    def test_extra_harvest_keys_and_integral_float_count_pass(self):
+        data = dict(self.GOOD, active_nodes=19.0, source="github-api", sym2p_wire_packet="x")
+        parsed = parse_sym2p_line(telemetry_payload_from_harvest(data))
+        self.assertEqual(parsed["metrics"]["active_nodes"], 19)
+
+    def test_bad_harvest_values_are_rejected_before_conversion(self):
+        bad = [
+            dict(self.GOOD, active_nodes=19.9),
+            dict(self.GOOD, active_nodes="19"),
+            dict(self.GOOD, active_nodes=True),
+            dict(self.GOOD, active_nodes=None),
+            dict(self.GOOD, org_tension="0.24"),
+            dict(self.GOOD, org_tension=True),
+            dict(self.GOOD, org_tension=float("nan")),
+            dict(self.GOOD, org_tension=10**400),
+            dict(self.GOOD, gini_index="0.28"),
+            dict(self.GOOD, gini_index=False),
+            dict(self.GOOD, gini_index=float("inf")),
+            {},
+            {"active_nodes": 19, "org_tensoin": 0.9, "gini_index": 0.28},
+            "notdict",
+            None,
+            [1, 2],
+        ]
+        for data in bad:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                telemetry_payload_from_harvest(data)
 
 
 if __name__ == "__main__":

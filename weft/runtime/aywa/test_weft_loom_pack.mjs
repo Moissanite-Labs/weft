@@ -108,3 +108,129 @@ test("setLocusMode refuses a fractional, string, or out-of-range mode", () => {
   assert.equal(eng.locusMode, 4);
   assert.deepEqual(eng.dyn.emphasisTarget, [1, 0.28]);
 });
+
+function fakeEngine() {
+  const eng = Object.create(WeftLoomEngine.prototype);
+  eng.state = {
+    source: "fixture",
+    active_nodes: 19,
+    org_tension: 0.2053,
+    gini_index: 0.2167,
+    rejected_packets: 0,
+    velocities: [0.28],
+  };
+  eng.repositories = [];
+  eng.dyn = { hue: [], emphasis: [], hover: [], emphasisTarget: [] };
+  eng.locusMode = 0;
+  eng.hudEl = { textContent: "" };
+  return eng;
+}
+
+async function loadSeed(eng, data) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  try {
+    await eng.loadSeedJson();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test("a well formed seed applies, and zero commits keeps the current velocity", async () => {
+  const eng = fakeEngine();
+  await loadSeed(eng, {
+    source: "live",
+    active_nodes: 20,
+    org_tension: 0.3,
+    gini_index: 0.4,
+    repositories: [
+      { name: "a", layer: "ledger", tension: 0.2, prs: 1, commits: 0 },
+      { name: "b", layer: "substrate", tension: 0.1, prs: 0, commits: 50 },
+    ],
+  });
+  assert.equal(eng.state.source, "live");
+  assert.equal(eng.state.active_nodes, 20);
+  assert.equal(eng.state.org_tension, 0.3);
+  assert.equal(eng.state.gini_index, 0.4);
+  assert.deepEqual(eng.state.velocities, [0.2, 1]);
+  assert.equal(eng.repositories.length, 2);
+  assert.deepEqual(eng.dyn.hover, [0, 0]);
+  assert.deepEqual(eng.dyn.emphasisTarget, [1, 1]);
+});
+
+test("a malformed seed applies none of its fields", async () => {
+  const repo = { name: "a", layer: "ledger", tension: 0.2, prs: 1, commits: 10 };
+  const badSeeds = [
+    null,
+    [1, 2],
+    { source: { x: 1 }, active_nodes: 20 },
+    { source: "", active_nodes: 20 },
+    { active_nodes: "19" },
+    { active_nodes: 19.5 },
+    { active_nodes: -5 },
+    { org_tension: "0.5" },
+    { org_tension: Infinity },
+    { gini_index: NaN },
+    { gini_index: null },
+    { repositories: "nope" },
+    { repositories: [null, repo] },
+    { repositories: [{ ...repo, name: 123 }] },
+    { repositories: [{ ...repo, layer: "bogus" }] },
+    { repositories: [{ ...repo, tension: "0.2" }] },
+    { repositories: [{ ...repo, commits: "10" }] },
+    { repositories: [{ ...repo, commits: -3 }] },
+    { repositories: [{ ...repo, prs: 1.5 }] },
+    // One good field does not rescue a bad one.
+    { source: "live", active_nodes: 20, repositories: [null] },
+  ];
+  for (const seed of badSeeds) {
+    const eng = fakeEngine();
+    const before = structuredClone(eng.state);
+    await loadSeed(eng, seed);
+    assert.deepEqual(eng.state, before, JSON.stringify(seed));
+    assert.deepEqual(eng.repositories, [], JSON.stringify(seed));
+    assert.deepEqual(eng.dyn.hover, [], JSON.stringify(seed));
+    // The failure message still works on the kept state.
+    eng.reportTelemetryFailure("x");
+    assert.match(eng.hudEl.textContent, /tension=0\.2053/);
+  }
+});
+
+test("a verified packet applies and writes the same HUD line", () => {
+  const eng = fakeEngine();
+  eng.applyVerifiedSym2pPacket({ sequence: 2, metrics: { active_nodes: 20, tension: 0.3, gini: 0.4 } });
+  assert.equal(eng.state.active_nodes, 20);
+  assert.equal(eng.state.org_tension, 0.3);
+  assert.equal(eng.state.gini_index, 0.4);
+  assert.equal(
+    eng.hudEl.textContent,
+    "SYM-2P verified (#0002) | source=fixture | nodes=20 | tension=0.3000 | gini=0.4000",
+  );
+  // A packet with no metrics keeps the readings.
+  eng.applyVerifiedSym2pPacket({ sequence: 9999, metrics: {} });
+  assert.match(eng.hudEl.textContent, /#9999/);
+  assert.equal(eng.state.org_tension, 0.3);
+});
+
+test("a malformed packet throws by name and leaves the state untouched", () => {
+  const badPackets = [
+    [null, TypeError],
+    [{ sequence: 2, metrics: null }, TypeError],
+    [{ metrics: { tension: 0.3 } }, TypeError],
+    [{ sequence: "x", metrics: {} }, TypeError],
+    [{ sequence: -1, metrics: {} }, RangeError],
+    [{ sequence: 10000, metrics: {} }, RangeError],
+    [{ sequence: 2, metrics: { tension: "0.9" } }, TypeError],
+    [{ sequence: 2, metrics: { tension: Infinity } }, TypeError],
+    [{ sequence: 2, metrics: { gini: NaN } }, TypeError],
+    [{ sequence: 2, metrics: { active_nodes: 19.5 } }, TypeError],
+    [{ sequence: 2, metrics: { active_nodes: -3 } }, RangeError],
+  ];
+  for (const [packet, errorType] of badPackets) {
+    const eng = fakeEngine();
+    const before = structuredClone(eng.state);
+    assert.throws(() => eng.applyVerifiedSym2pPacket(packet), errorType, JSON.stringify(packet));
+    assert.deepEqual(eng.state, before, JSON.stringify(packet));
+    assert.equal(eng.hudEl.textContent, "");
+  }
+});

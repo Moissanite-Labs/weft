@@ -34,10 +34,48 @@ CITATION = ROOT / "CITATION.cff"
 SOFTWARE_LICENSE = "Apache-2.0"
 PAPER_LICENSE = "cc-by-4.0"
 REQUIRED = ("title", "upload_type", "description", "creators", "license", "access_right")
+CREATOR_KEYS = frozenset({"name", "affiliation", "orcid", "gnd"})
+RELATED_KEYS = frozenset({"identifier", "relation", "resource_type", "scheme"})
+ORCID_RE = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
+LANGUAGE_RE = re.compile(r"[a-z]{3}")
+SOFTWARE_DOI_RE = re.compile(r"10\.5281/zenodo\.\d+")
+
+
+def _no_duplicate_keys(pairs: list) -> dict:
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate key {key!r}")
+        obj[key] = value
+    return obj
 
 
 def load_zenodo() -> dict:
-    return json.loads(ZENODO.read_text(encoding="utf-8"))
+    # A duplicate key would silently keep the last value and hide the first.
+    return json.loads(
+        ZENODO.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys
+    )
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that fails on a duplicate mapping key at any level."""
+
+
+def _construct_unique_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        if isinstance(key_node, yaml.ScalarNode) and key_node.tag != "tag:yaml.org,2002:merge":
+            if key_node.value in seen:
+                raise yaml.YAMLError(
+                    f"duplicate key {key_node.value!r} at line {key_node.start_mark.line + 1}"
+                )
+            seen.add(key_node.value)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
 
 
 def _non_empty_string(value: object) -> bool:
@@ -54,6 +92,19 @@ def _creator_names(meta: dict, errors: list[str]) -> list[str] | None:
         if not isinstance(creator, dict) or not _non_empty_string(creator.get("name")):
             errors.append(f".zenodo.json: creators[{i}] needs a non-empty 'name'")
             return None
+        unknown = sorted(set(creator) - CREATOR_KEYS)
+        if unknown:
+            errors.append(f".zenodo.json: creators[{i}] has unknown key(s) {unknown}")
+            return None
+        if "orcid" in creator and not (
+            isinstance(creator["orcid"], str) and ORCID_RE.fullmatch(creator["orcid"])
+        ):
+            errors.append(f".zenodo.json: creators[{i}] 'orcid' must look like 0000-0002-1825-0097")
+            return None
+        for key in ("affiliation", "gnd"):
+            if key in creator and not _non_empty_string(creator[key]):
+                errors.append(f".zenodo.json: creators[{i}] '{key}' must be a non-empty string")
+                return None
         names.append(creator["name"])
     return names
 
@@ -103,15 +154,59 @@ def check() -> list[str]:
     if "version" in meta:
         errors.append(".zenodo.json: leave 'version' out; Zenodo takes it from the release tag")
     zen_names = _creator_names(meta, errors) if "creators" in meta else None
+    if "language" in meta and not (
+        isinstance(meta["language"], str) and LANGUAGE_RE.fullmatch(meta["language"])
+    ):
+        errors.append(".zenodo.json: 'language' must be a three-letter code like 'eng'")
+    if "keywords" in meta and not (
+        isinstance(meta["keywords"], list)
+        and meta["keywords"]
+        and all(_non_empty_string(k) for k in meta["keywords"])
+    ):
+        errors.append(".zenodo.json: 'keywords' must be a non-empty list of non-empty strings")
+    if "related_identifiers" in meta:
+        related = meta["related_identifiers"]
+        if not isinstance(related, list) or not related:
+            errors.append(".zenodo.json: 'related_identifiers' must be a non-empty list")
+        else:
+            for i, entry in enumerate(related):
+                if not isinstance(entry, dict):
+                    errors.append(f".zenodo.json: related_identifiers[{i}] must be an object")
+                    continue
+                unknown = sorted(set(entry) - RELATED_KEYS)
+                if unknown:
+                    errors.append(
+                        f".zenodo.json: related_identifiers[{i}] has unknown key(s) {unknown}"
+                    )
+                for key in ("identifier", "relation", "scheme"):
+                    if not _non_empty_string(entry.get(key)):
+                        errors.append(
+                            f".zenodo.json: related_identifiers[{i}] needs a non-empty '{key}'"
+                        )
+                identifier = entry.get("identifier")
+                if isinstance(identifier, str) and any(ch.isspace() for ch in identifier):
+                    errors.append(
+                        f".zenodo.json: related_identifiers[{i}] 'identifier' holds whitespace"
+                    )
+                if "resource_type" in entry and not _non_empty_string(entry["resource_type"]):
+                    errors.append(
+                        f".zenodo.json: related_identifiers[{i}] 'resource_type' must be a non-empty string"
+                    )
 
     try:
-        cff = yaml.safe_load(CITATION.read_text(encoding="utf-8"))
+        cff = yaml.load(CITATION.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
     except (OSError, yaml.YAMLError) as e:
         cff = {}
         errors.append(f"CITATION.cff: cannot read it ({e})")
     if not isinstance(cff, dict):
         errors.append("CITATION.cff: top level must be a mapping")
         cff = {}
+    if not _non_empty_string(cff.get("cff-version")):
+        errors.append("CITATION.cff: 'cff-version' must be a non-empty string")
+    if not _non_empty_string(cff.get("message")):
+        errors.append("CITATION.cff: 'message' must be a non-empty string")
+    if "type" in cff and cff["type"] != "software":
+        errors.append("CITATION.cff: type must be 'software'")
     if cff.get("license") != SOFTWARE_LICENSE:
         errors.append(f"CITATION.cff: license must be {SOFTWARE_LICENSE}")
     if not _non_empty_string(cff.get("title")) or cff.get("title") != meta.get("title"):
@@ -141,7 +236,18 @@ def abstract_html(markdown: str) -> str:
 
 
 def paper_record(p: dict, creators: list[dict], software_doi: str | None) -> dict:
-    date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
+    if software_doi is not None and not (
+        isinstance(software_doi, str) and SOFTWARE_DOI_RE.fullmatch(software_doi)
+    ):
+        raise ValueError(
+            f"software DOI must look like 10.5281/zenodo.1234567, got {software_doi!r}"
+        )
+    if isinstance(p["date"], dt.datetime):
+        date = p["date"].date()
+    elif isinstance(p["date"], dt.date):
+        date = p["date"]
+    else:
+        date = dt.date.fromisoformat(str(p["date"]))
     url = f"https://w3ft.org/papers/{p['slug']}/"
     related = [
         {"identifier": url, "relation": "isVariantFormOf", "resource_type": "publication-preprint", "scheme": "url"},

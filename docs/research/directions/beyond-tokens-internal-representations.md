@@ -34,7 +34,7 @@ Weft’s research question is whether adaptive “cells” can change within che
 | **Tokenizer economics** | [`tokenpage@bc105aa:CHARTER.md`](https://github.com/Moissanite-Labs/tokenpage/blob/bc105aa3430d4c5fadec6a07b7fc3d3cad6df1cd/CHARTER.md) | Measures how public vocabs waste tokens on agent traffic; experiments on open-weight models with changed vocabs. | Shrinks tokens while tokens remain; supplies benchmarks and falsifiers for “is vocabulary enough?” |
 | **Below-text exchange** | [`nullmodem@53c981f:CHARTER.md`](https://github.com/Moissanite-Labs/nullmodem/blob/53c981f771babfbf96ae15bf72874cf2f1e836c8/CHARTER.md) | Requires measurable wins over English and abios on local open models; mandates an audit path back to human-readable form. | Primary home for latent/KV experiments; success criteria align with **E09** in Weft. |
 | **Cellular runtime & gates** | [`weft@df4f9fa:weft/runtime/plasm`](https://github.com/Moissanite-Labs/weft/tree/df4f9fa45640d7ee840f4529025a9a556d98684c/weft/runtime/plasm), [`weft@df4f9fa:docs/interfaces/I4-shared-memory.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/interfaces/I4-shared-memory.md) | C1 shared-memory layout and C2 Frobenius gate—tested, not latent transport. | Future host for zero-copy exchange between cells on one machine; must not weaken C2 without evidence. |
-| **Falsifier card** | [`weft@df4f9fa:docs/program/experiment-cards.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/program/experiment-cards.md) (E09) | Preregistered question: when is latent communication better than typed/text? | Experiment records belong in **weft-loom** under `experiments/E09/`; this doc only names the direction. |
+| **Falsifier card** | [`weft@df4f9fa:docs/program/experiment-cards.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/program/experiment-cards.md) (E09) | Preregistered question: when is latent communication better than typed/text? | Experiment records belong in **weft-loom** under `experiments/E09/<run-id>/`; this doc only names the direction. |
 | **Ecosystem map** | [`weft@df4f9fa:docs/mission.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/mission.md) | Places tokenpage, nullmodem, and abios on Horizon 0–I. | Shows tokenless transport as an extension of Horizon I, not a replacement for checkable messages at the human boundary. |
 
 **[interpretation]** Weft does not implement nullmodem or tokenpage; it defines the invariants and evaluation discipline those repos must satisfy to merge into a single cellular fabric.
@@ -154,16 +154,18 @@ The literature supplies parts; none ties them into a **governed multi-agent cell
 
 ## 4. First experiments (4090-scale)
 
-Records of runs belong in **weft-loom** (`experiments/E09/`). Hardware target: **one NVIDIA RTX 4090-class GPU**, 24 GB VRAM, local loopback only.
+Records of runs belong in **weft-loom** (`experiments/E09/<run-id>/`), matching the recording contract in the experiment cards. Hardware target: **one NVIDIA RTX 4090-class GPU**, 24 GB VRAM, local loopback only.
+
+The E09 card's initial bound is two small compatible models, 512-dimensional messages, at most 1,000 held-out exchanges, 2 GiB total tensor allocation, and 30 minutes per condition. E-A to E-D as written do not all fit that bound: E-A passes a full last-layer hidden state unless the learned map projects it to 512 dimensions, E-B allows a 7B-class base, and E-C trains on 5,000 pairs and evaluates on 1,000. Each run therefore records its own bound in its preregistration before it starts, and states where it goes past the card bound. The card bound is not silently widened here.
 
 ### E-A: Hidden-state handoff versus ABIOS text on a cooperative task
 
 | | |
 | --- | --- |
 | **Hypothesis [interpretation]** | Two instances of the **same** small instruct model (e.g. 1–3B) complete a two-step pipeline (planner → executor) with lower bytes-on-wire and prefill FLOPs when the planner passes a **last-layer hidden state** (fixed shape) plus a typed checksum, versus the same content in minimal SYM-style JSON lines. |
-| **Setup [interpretation]** | Pair on one GPU; shared tokenizer; tasks from a frozen JSONL fixture (counting, structured JSON edits). Latent arm: projector identity or single learned linear map trained only on held-out pairs. |
+| **Setup [interpretation]** | Pair on one GPU; shared tokenizer; tasks from a frozen JSONL fixture (counting, structured JSON edits). Latent arm: projector identity, or a single learned linear map to 512 dimensions trained on training pairs and evaluated only on held-out pairs. Training on the held-out pairs would leak the evaluation set into the projector. |
 | **Baseline** | ABIOS-shaped compact JSON (or abios fixtures) serialized to UTF-8. |
-| **Success [falsifiable]** | Latent arm ≥ **baseline accuracy − 2%** on task correctness, **≥ 30%** reduction in bytes transferred, **≥ 20%** prefill time reduction, measured at equal temperature and seeds. |
+| **Success [falsifiable]** | Latent arm at least **baseline accuracy minus 2 percentage points** on task correctness, **≥ 30%** reduction in bytes transferred, **≥ 20%** prefill time reduction, measured at equal temperature and seeds. |
 | **Failure refutes** | Latent arm misses accuracy bound **or** saves no bytes/FLOPs **or** requires per-checkpoint retuning to transfer. |
 
 ### E-B: KV prefix reuse across two fine-tunes (DroidSpeak-style)
@@ -173,7 +175,7 @@ Records of runs belong in **weft-loom** (`experiments/E09/`). Hardware target: *
 | **Hypothesis [interpretation]** | Two LoRA adapters on the same base share **≥ 70%** of prefix KV layers on a fixed long system prompt with no Task F1 drop > 1 point. |
 | **Setup** | Base 7B-class model if VRAM allows with 4-bit loading; else 3B. Profile which layers can be copied per DroidSpeak-style layer sweep. |
 | **Baseline** | Full prefill on receiver. |
-| **Success** | Measured TTFT and total prefill FLOPs reduction with quality within bound. |
+| **Success** | Measured TTFT and total prefill FLOPs reduction, with Task F1 drop of at most 1 point. The reduction threshold is set in the preregistration before the run. A reduction of any size, recorded after the fact, does not count as success. |
 | **Failure refutes** | No layer set meets reuse target without quality collapse on held-out prompts. |
 
 ### E-C: Faithful edge decode from cooperative hidden states
@@ -193,7 +195,7 @@ Records of runs belong in **weft-loom** (`experiments/E09/`). Hardware target: *
 | **Hypothesis [interpretation]** | Agent-tuned vocabulary (tokenpage Track 1) reduces tokens **less** than latent handoff (E-A) on the **same** fixture, while latent pays a decode/audit tax documented in E-C. |
 | **Setup** | Reuse tokenpage measurement scripts on frozen traffic; compare to E-A metrics. |
 | **Baseline** | Stock tokenizer + ABIOS JSON. |
-| **Success** | Publish a single table ranking **stock / agent vocab / latent** on accuracy, bytes, FLOPs, audit BLEU. |
+| **Success** | Publish a single table ranking **stock / agent vocab / latent** on accuracy, bytes, FLOPs, audit BLEU. The table alone is not success: the latent arm must beat agent vocab on at least one resource metric without losing the accuracy bound set in E-A. |
 | **Failure refutes** | Agent vocab beats latent on **all** resource metrics at equal accuracy → **tokenizer path suffices**; full token abolition deprioritized. |
 
 ---
@@ -289,7 +291,7 @@ Stages are **gates**, not calendar dates. Each stage names **reuse**, **new buil
 | --- | --- |
 | Kind | Research direction (program doc) |
 | Experiments | Not run in this repository |
-| Next action | File weft-loom E09 preregistration; open scoped issues for nullmodem wire sketch and tokenpage fixture hash |
+| Next action | File the E09 preregistration in weft-loom under `experiments/E09/<run-id>/`, with the run bound stated; open scoped issues for nullmodem wire sketch and tokenpage fixture hash |
 
 ---
 
