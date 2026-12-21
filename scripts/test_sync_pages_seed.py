@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Tests for the Pages staging allow list in sync_pages_seed.py."""
 
+import json
 import os
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sync_pages_seed as seed
@@ -110,6 +113,16 @@ class StagePagesDistTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     seed.stage_pages_dist(self.dist)
                 os.remove(path)
+                # Remove directories the plant created, such as assets/.git.
+                # A leftover hidden directory would refuse every later case
+                # on the hidden rule and mask the secret and backup rules.
+                parent = os.path.dirname(path)
+                while os.path.dirname(parent) != self.site:
+                    try:
+                        os.rmdir(parent)
+                    except OSError:
+                        break
+                    parent = os.path.dirname(parent)
 
     def test_forbidden_name_with_any_extension_is_refused(self):
         for rel in (
@@ -157,6 +170,74 @@ class StagePagesDistTest(unittest.TestCase):
             seed._check_write_destination(self.outside)
         seed._check_write_destination(target)
         seed._check_write_destination(os.path.join(self.tmp.name, "missing.json"))
+
+    def test_sync_docs_seed_checks_destinations_before_writing(self):
+        aywa = os.path.join(self.root, "aywa")
+        web = os.path.join(aywa, "web")
+        data = os.path.join(web, "data")
+        shaders = os.path.join(web, "assets", "shaders")
+        os.makedirs(aywa)
+        with open(os.path.join(aywa, "dashboard_layout.wgsl"), "w", encoding="utf-8") as f:
+            f.write("shader")
+        for name, value in (
+            ("AYWA", aywa),
+            ("AYWA_WEB", web),
+            ("AYWA_WEB_DATA", data),
+            ("AYWA_WEB_SHADERS", shaders),
+        ):
+            old = getattr(seed, name)
+            setattr(seed, name, value)
+            self.addCleanup(setattr, seed, name, old)
+
+        calls = []
+
+        def harvest(out_dir, live=False):
+            calls.append((out_dir, live))
+
+        harvester = types.ModuleType("weft.runtime.telemetry.harvester")
+        harvester.harvest_moissanite_telemetry = harvest
+        stubs = {
+            name: types.ModuleType(name)
+            for name in ("weft", "weft.runtime", "weft.runtime.telemetry")
+        }
+        stubs["weft.runtime.telemetry.harvester"] = harvester
+
+        target = os.path.join(self.outside, "target.json")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("keep")
+        manifest = os.path.join(self.site, "seed-manifest.json")
+        os.remove(manifest)
+        os.symlink(target, manifest)
+        with mock.patch.dict(sys.modules, stubs):
+            with self.assertRaises(RuntimeError):
+                seed.sync_docs_seed()
+        self.assertEqual(calls, [])
+        with open(target, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "keep")
+
+        os.remove(manifest)
+        os.makedirs(shaders)
+        shader_target = os.path.join(self.outside, "shader.wgsl")
+        with open(shader_target, "w", encoding="utf-8") as f:
+            f.write("keep")
+        os.symlink(shader_target, os.path.join(shaders, "dashboard_layout.wgsl"))
+        with mock.patch.dict(sys.modules, stubs):
+            with self.assertRaises(RuntimeError):
+                seed.sync_docs_seed()
+        self.assertEqual(calls, [])
+        with open(shader_target, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "keep")
+        self.assertFalse(os.path.exists(manifest))
+
+        os.remove(os.path.join(shaders, "dashboard_layout.wgsl"))
+        with mock.patch.dict(sys.modules, stubs):
+            result = seed.sync_docs_seed()
+        self.assertEqual(result["status"], "OK")
+        self.assertEqual(calls, [(data, False)])
+        with open(os.path.join(shaders, "dashboard_layout.wgsl"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "shader")
+        with open(manifest, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["source"], "weft/runtime/aywa/web")
 
 
 if __name__ == "__main__":
