@@ -15,9 +15,12 @@ Self-contained in-repo dual-checker audit for `Moissanite-Labs/weft` Codebase C3
      - Replays 50 seeded random multi-edge closed nets with loops (263 steps),
        confirming 100% byte-for-byte identical final BCP v2 packets AND identical
        `WEFT-IC-EXEC-V2:` SHA-256 execution commitments!
-  3. Live Upstream Tomography (`W-01..W-04`):
-     Reproduces 4 concrete R1-R3 soundness/type gaps in `weft/runtime/ic/` and proves
-     our clean-room verifier rejects 100% of them.
+  3. Upstream Tomography (`W-01..W-04`):
+     Re-checks 4 concrete R1-R3 soundness/type gaps first found in
+     `weft/runtime/ic/`. W-01, W-02, W-04 and the bool valve inputs in W-03
+     are now rejected upstream as well as in the clean room. The VLV-VLV
+     argument-order asymmetry in W-03 still reproduces upstream and is
+     still rejected in the clean room.
 
 Zero bare `assert`s; R4-clean under `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`.
 """
@@ -354,13 +357,13 @@ def run_upstream_tomography() -> List[Dict[str, Any]]:
             w01_clean_rejected = False
         except ValueError:
             pass
-    require_cond(w01_weft_bool == "PASS" and w01_weft_float == "PASS" and w01_clean_rejected, "W01_FAIL", "W-01")
+    require_cond(w01_weft_bool == "FAIL" and w01_weft_float == "FAIL" and w01_clean_rejected, "W01_FAIL", "W-01")
     findings.append({
         "id": "W-01",
         "target": "weft/runtime/ic/ic_vm.py::verify_execution",
-        "upstream_bypass_confirmed": True,
+        "upstream_bypass_confirmed": False,
         "clean_room_rejected": True,
-        "detail": "bool step=True/a=False/b=True and float step=1.0/a=0.9/b=1.9 both return PASS in weft; rejected in clean-room",
+        "detail": "bool step=True/a=False/b=True and float step=1.0/a=0.9/b=1.9 both return FAIL in weft and are rejected in clean-room",
     })
 
     # W-02: forged metadata record
@@ -376,13 +379,13 @@ def run_upstream_tomography() -> List[Dict[str, Any]]:
         clean_v.verify_trace_clean_room(init_bcp, rec["steps"], final_bcp, expected_record=forged_rec)
     except ValueError:
         w02_clean_rejected = True
-    require_cond(w02_weft == "PASS" and w02_clean_rejected, "W02_FAIL", "W-02")
+    require_cond(w02_weft == "FAIL" and w02_clean_rejected, "W02_FAIL", "W-02")
     findings.append({
         "id": "W-02",
         "target": "weft/runtime/ic/ic_vm.py::verify_execution_record",
-        "upstream_bypass_confirmed": True,
+        "upstream_bypass_confirmed": False,
         "clean_room_rejected": True,
-        "detail": "forged reductions_executed/active_nodes_remaining/capacity/bcp_version/status returns PASS in weft; rejected in clean-room",
+        "detail": "forged reductions_executed/active_nodes_remaining/capacity/bcp_version/status returns FAIL in weft and is rejected in clean-room",
     })
 
     # W-03: VLV-VLV argument-order asymmetry + bool tension/budget
@@ -399,7 +402,11 @@ def run_upstream_tomography() -> List[Dict[str, Any]]:
     asymmetric = serialize_graph_bcp(vm1) != serialize_graph_bcp(vm2)
 
     vm3 = deserialize_graph_bcp(b_vlv_init)
-    op_bool_vlv = vm3.interact(v0, v1, tension=True, metabolic_budget=True)
+    bool_vlv_rejected_upstream = False
+    try:
+        vm3.interact(v0, v1, tension=True, metabolic_budget=True)
+    except ValueError:
+        bool_vlv_rejected_upstream = True
 
     w03_clean_rejected_asym = False
     try:
@@ -415,7 +422,7 @@ def run_upstream_tomography() -> List[Dict[str, Any]]:
         w03_clean_rejected_bool = True
 
     require_cond(
-        asymmetric and op_bool_vlv == "VLV_PASS" and w03_clean_rejected_asym and w03_clean_rejected_bool,
+        asymmetric and bool_vlv_rejected_upstream and w03_clean_rejected_asym and w03_clean_rejected_bool,
         "W03_FAIL",
         "W-03",
     )
@@ -424,24 +431,28 @@ def run_upstream_tomography() -> List[Dict[str, Any]]:
         "target": "weft/runtime/ic/ic_vm.py::FlatCombinatorVM.interact",
         "upstream_bypass_confirmed": True,
         "clean_room_rejected": True,
-        "detail": "VLV-VLV (a,b) vs (b,a) excise yields distinct graphs and bool tension/budget returns VLV_PASS; both rejected in clean-room",
+        "detail": "VLV-VLV (a,b) vs (b,a) excise still yields distinct graphs upstream; bool tension/budget now raises upstream; both rejected in clean-room",
     })
 
     # W-04: bool max_capacity in deserialize_graph_bcp
     empty0 = serialize_graph_bcp(FlatCombinatorVM(capacity=0))
-    w04_weft_cap = deserialize_graph_bcp(empty0, max_capacity=False).capacity  # type: ignore[arg-type]
+    w04_rejected_upstream = False
+    try:
+        deserialize_graph_bcp(empty0, max_capacity=False)  # type: ignore[arg-type]
+    except ValueError:
+        w04_rejected_upstream = True
     w04_clean_rejected = False
     try:
         clean_v.parse_bcp_v2(empty0, max_capacity=False)  # type: ignore[arg-type]
     except ValueError:
         w04_clean_rejected = True
-    require_cond(w04_weft_cap == 0 and w04_clean_rejected, "W04_FAIL", "W-04")
+    require_cond(w04_rejected_upstream and w04_clean_rejected, "W04_FAIL", "W-04")
     findings.append({
         "id": "W-04",
         "target": "weft/runtime/ic/bcp_codec.py::deserialize_graph_bcp",
-        "upstream_bypass_confirmed": True,
+        "upstream_bypass_confirmed": False,
         "clean_room_rejected": True,
-        "detail": "deserialize_graph_bcp(empty, max_capacity=False) accepts bool False as 0; rejected in clean-room",
+        "detail": "deserialize_graph_bcp(empty, max_capacity=False) now raises in weft and is rejected in clean-room",
     })
 
     return findings
@@ -492,7 +503,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"{dif['random_multi_edge_nets_verified']}/50 random multi-edge nets "
             f"({dif['random_total_reduction_steps_verified']} steps) 100% byte-exact BCP & SHA-256!"
         )
-        print(f"Upstream R1-R3 bypasses reproduced & closed: {len(rep['upstream_tomography_findings'])}/4")
+        print(f"Upstream tomography re-checked: {len(rep['upstream_tomography_findings'])}/4 (W-03 argument order still live)")
         for f in rep["upstream_tomography_findings"]:
             print(f"  {f['id']} ({f['target']}): {f['detail']}")
     return 0
