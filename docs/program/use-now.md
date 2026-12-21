@@ -99,7 +99,7 @@ python papers/02-checkable-computation/experiments.py --check
 git status --short
 ```
 
-The Mac entrypoints are compatibility wrappers around current C1/C6 code. Their names do not establish native Metal kernels, direct CPU/GPU aliasing or hardware actuation. `metal_loom.py` forwards `r_invariant` and `initial_budget` into the Plasm cycle and validates `dim` against the fixed 256 arena; it is not a free parameter. The checks list above is the runtime part of the CI verify job. That job also runs the tools and scripts suites, the snapshot Node test, and the vendor check, which this list omits.
+The Mac entrypoints are compatibility wrappers around current C1/C6 code. Their names do not establish native Metal kernels, direct CPU/GPU aliasing or hardware actuation. `metal_loom.py` forwards `r_invariant` and `initial_budget` into the Plasm cycle and validates `dim` against the fixed 256 arena; it is not a free parameter. The checks list above is the runtime part of the CI verify job, except the `--check-mps` line. The verify job does not run `--check-mps`. The `plasm-macos` job runs the plasm suite, which includes `test_mps_baseline.py`, and that test skips when MPS is unavailable. That job also runs the tools and scripts suites, the snapshot Node test, and the vendor check, which this list omits.
 
 C1 copies shared-memory views into independent device tensors. “Zero-copy” therefore needs a named boundary; it does not describe the whole experiment. A fixed arena also does not prove an allocation-free Python execution path.
 
