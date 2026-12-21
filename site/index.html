@@ -77,6 +77,10 @@
           <em>within bounds you can check</em>. It treats models as cells and gates every weight update
           on a measurable distance from a saved baseline. Each claim it makes is paired with a test that could fail.
         </p>
+        <p class="lede">
+          The question it is testing now: can a capability be added to a trained network, or moved into an
+          independently trained sibling, without degrading the tasks it should keep? That has not been shown.
+        </p>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/Moissanite-Labs/weft">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#gh"/></svg>
@@ -289,7 +293,7 @@
           <tbody>
             <tr>
               <td><span class="name">C1 · Plasm</span><span class="path">weft/runtime/plasm</span></td>
-              <td>Shared-memory arena, A/B candidate updates, a frozen-core mask and provenance watermark checks.<span class="note">CPU; Apple MPS when the backend reports it available.</span></td>
+              <td>Shared-memory arena, A/B candidate updates, a frozen-core mask and provenance watermark checks.<span class="note">CPU; Apple MPS when the backend reports it available. One run of the Paper 1 experiments on an M1 Max with MPS is committed; CI checks that file, it does not run MPS.</span></td>
               <td><span class="pill run">runs · tested</span></td>
             </tr>
             <tr>
@@ -382,7 +386,8 @@
         <div class="section-head">
           <span class="eyebrow">Papers</span>
           <h2 id="papers-title">Read the papers</h2>
-          <p>An overview of the whole program, then a technical paper for each part. Every number in them comes from code in the repository, and CI re-runs it.</p>
+          <p>An overview of the whole program, then a technical paper for each part. In Papers 1 and 2, every reported number comes from a script in the repository, and CI re-runs it. Paper 0 has no script, so its numbers rest on review.</p>
+          <p>Each paper describes the commit it names (<code>a18fc40</code>, November 2026), and the code has moved since. For example, the papers count 12 conformance vectors; the file now holds 38. The status table above is current.</p>
         </div>
         <div class="grid-3">
           <article class="card">
@@ -428,15 +433,22 @@
           <span class="eyebrow">The corpus</span>
           <h2 id="corpus-title">Where Weft came from</h2>
           <p>
-            Weft began as a long design conversation. About forty of those documents are kept word for word, alongside an evidence
-            ledger that records, file by file, what was kept, what was repaired and what was set aside.
+            Weft began as a long design conversation. About sixty of those documents are kept word for word. An evidence
+            ledger in weft-loom records, file by file, what was kept, what was repaired and what was set aside.
           </p>
           <p>
             Read them as sources and hypotheses. Where they narrate a command running, that is not proof it ran.
           </p>
+          <p>
+            Experiment records, with their preregistrations, results and limits, are kept in weft-loom, one folder per study.
+            The first toy transfer run (E11) was judged confounded on independent review: the recipient had already
+            solved the second task before transfer. A matched transfer study is proposed there; it has no results yet.
+          </p>
         </div>
         <ul class="linklist">
           <li><a href="https://github.com/Moissanite-Labs/weft-corpus"><span class="t">Original corpus<span class="d">The discovery sessions, preserved verbatim</span></span><span class="meta">weft-corpus</span></a></li>
+          <li><a href="https://github.com/Moissanite-Labs/weft-loom/blob/main/experiments/README.md"><span class="t">Experiment records<span class="d">Each study's question, status and limits</span></span><span class="meta">weft-loom</span></a></li>
+          <li><a href="https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/README.md"><span class="t">Evidence ledger<span class="d">What was kept, repaired or set aside, file by file</span></span><span class="meta">weft-loom</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft/blob/main/docs/program/build-program.md"><span class="t">Build program<span class="d">Component-by-component plan, in phases</span></span><span class="meta">docs/program</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft/blob/main/docs/corpus/claims-register.md"><span class="t">Claims register<span class="d">Every claim with its evidence status</span></span><span class="meta">docs/corpus</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft-eido"><span class="t">Eido<span class="d">The design language behind this page</span></span><span class="meta">weft-eido</span></a></li>
