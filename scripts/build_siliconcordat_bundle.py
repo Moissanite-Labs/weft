@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "siliconcordat" / "sources-manifest.json"
@@ -34,9 +35,104 @@ SC_WEEFT = "https://siliconcordat.com/weft"
 W3FT = "https://w3ft.org"
 
 
+_HEX40 = re.compile(r"^[0-9a-f]{40}\Z")
+_MANIFEST_KEYS = {
+    "weft": {"repo", "site_tree", "site_path"},
+    "lab_site": {"repo", "sha", "docs_path"},
+}
+
+
+def _fail_manifest(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def _https_repo_error(value: object, field: str) -> str | None:
+    """None when value is a plain https repository URL, else the problem."""
+    if not isinstance(value, str) or not value:
+        return f"{field} must be a non-empty string"
+    if any(ch.isspace() or ord(ch) <= 0x20 or ord(ch) == 0x7F or ch == "\\" for ch in value):
+        return f"{field} must not contain whitespace or backslashes"
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError:
+        return f"{field} is not a valid https URL"
+    if parsed.scheme != "https" or not parsed.hostname:
+        return f"{field} must be an https URL with a host"
+    if parsed.username is not None or port not in (None, 443):
+        return f"{field} must not carry userinfo or a non-443 port"
+    if not parsed.path.strip("/") or parsed.query or parsed.fragment:
+        return f"{field} must name a repository path, with no query or fragment"
+    return None
+
+
+def _docs_path_error(value: object) -> str | None:
+    """None when value is a plain relative path inside the checkout."""
+    if not isinstance(value, str) or not value:
+        return "lab_site.docs_path must be a non-empty string"
+    if "\\" in value or value.startswith("/"):
+        return "lab_site.docs_path must be a relative path with forward slashes"
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        return "lab_site.docs_path must not contain empty, dot, or parent parts"
+    return None
+
+
+def validate_manifest(manifest: object) -> dict:
+    """Check the sources manifest shape before any value is used.
+
+    Every value reaches a path, a clone, or a copy, so unknown or
+    misspelled keys fail here instead of passing unseen.
+    """
+    if not isinstance(manifest, dict):
+        _fail_manifest("sources manifest must be a JSON object")
+    if set(manifest) != set(_MANIFEST_KEYS):
+        got = ", ".join(sorted(str(key) for key in manifest)) or "nothing"
+        _fail_manifest(f"sources manifest keys must be exactly lab_site and weft, got {got}")
+    for section, keys in _MANIFEST_KEYS.items():
+        value = manifest[section]
+        if not isinstance(value, dict):
+            _fail_manifest(f"{section} must be an object")
+        if set(value) != keys:
+            got = ", ".join(sorted(str(key) for key in value)) or "nothing"
+            want = ", ".join(sorted(keys))
+            _fail_manifest(f"{section} keys must be exactly {want}, got {got}")
+        for key, item in value.items():
+            if not isinstance(item, str) or not item:
+                _fail_manifest(f"{section}.{key} must be a non-empty string")
+    weft = manifest["weft"]
+    lab = manifest["lab_site"]
+    if not _HEX40.match(weft["site_tree"]):
+        _fail_manifest("weft.site_tree must be 40 lowercase hex characters")
+    if weft["site_path"] != "site":
+        _fail_manifest("weft.site_path must be site; the build does not honour another path")
+    for field, value in (("weft.repo", weft["repo"]), ("lab_site.repo", lab["repo"])):
+        error = _https_repo_error(value, field)
+        if error:
+            _fail_manifest(error)
+    if not _HEX40.match(lab["sha"]):
+        _fail_manifest("lab_site.sha must be 40 lowercase hex characters")
+    error = _docs_path_error(lab["docs_path"])
+    if error:
+        _fail_manifest(error)
+    return manifest
+
+
 def load_manifest() -> dict:
+    def no_duplicate_keys(pairs: list) -> dict:
+        obj: dict = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate key {key!r} in sources manifest")
+            obj[key] = value
+        return obj
+
     with MANIFEST_PATH.open(encoding="utf-8") as fh:
-        return json.load(fh)
+        try:
+            manifest = json.load(fh, object_pairs_hook=no_duplicate_keys)
+        except ValueError as exc:
+            _fail_manifest(f"could not read sources manifest: {exc}")
+    return validate_manifest(manifest)
 
 
 def ensure_tree(sha: str) -> bool:
@@ -114,9 +210,16 @@ def assert_weft_pin(manifest: dict) -> None:
     untracked file, or an ignored file under site/ is not in the pin and
     must not reach the deployed mirror.
     """
-    pinned = (manifest.get("weft") or {}).get("site_tree")
+    weft = manifest.get("weft") if isinstance(manifest, dict) else None
+    pinned = weft.get("site_tree") if isinstance(weft, dict) else None
     if not isinstance(pinned, str) or not pinned:
         print("error: weft site_tree pin is missing", file=sys.stderr)
+        sys.exit(1)
+    if not _HEX40.match(pinned):
+        print(
+            "error: weft site_tree pin must be 40 lowercase hex characters",
+            file=sys.stderr,
+        )
         sys.exit(1)
     if not ensure_tree(pinned):
         print(
@@ -231,6 +334,12 @@ def rewrite_file(rel: Path, raw: bytes) -> bytes:
 
 
 def copy_weft_tree() -> None:
+    for src in sorted(SITE.rglob("*")):
+        rel = src.relative_to(SITE).as_posix()
+        if src.is_symlink() and not should_skip_site_file(rel):
+            raise ValueError(
+                f"site/{rel} is a symlink; refusing to copy its target into dist/weft"
+            )
     weft_root = DIST / "weft"
     if weft_root.exists():
         shutil.rmtree(weft_root)
@@ -248,7 +357,14 @@ def copy_weft_tree() -> None:
 
 
 def fetch_lab_checkout(sha: str, repo_url: str) -> Path:
+    if not isinstance(sha, str) or not _HEX40.match(sha):
+        raise ValueError("lab sha must be 40 lowercase hex characters")
+    error = _https_repo_error(repo_url, "lab repo")
+    if error:
+        raise ValueError(error)
     cache = ROOT / ".cache" / "siliconcordat-lab" / sha
+    if cache.is_symlink():
+        raise ValueError(f"lab cache path {cache} is a symlink")
     if (cache / "docs" / "index.html").is_file():
         return cache
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -263,17 +379,38 @@ def fetch_lab_checkout(sha: str, repo_url: str) -> Path:
     return cache
 
 
-def copy_lab_docs(lab_root: Path, docs_sub: str) -> None:
+def _lab_docs_sources(lab_root: Path, docs_sub: str) -> tuple[list, Path]:
+    """The lab files to copy, checked before anything is copied."""
+    error = _docs_path_error(docs_sub)
+    if error:
+        raise ValueError(error)
     docs = lab_root / docs_sub
+    if docs.is_symlink() or not docs.resolve().is_relative_to(lab_root.resolve()):
+        raise ValueError(f"lab docs path {docs_sub!r} resolves outside the checkout")
     mapping = [
         (docs / "index.html", DIST / "index.html"),
         (docs / "styles.css", DIST / "styles.css"),
         (docs / "ml" / "index.html", DIST / "ml" / "index.html"),
     ]
+    for src, _dest in mapping:
+        if src.is_symlink() or not src.is_file():
+            raise ValueError(f"lab source {src} is missing or a symlink")
+    assets_src = docs / "assets"
+    if assets_src.is_symlink() or not assets_src.is_dir():
+        raise ValueError(f"lab assets {assets_src} is missing or a symlink")
+    for path in sorted(assets_src.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(
+                f"lab asset {path} is a symlink; refusing to copy its target"
+            )
+    return mapping, assets_src
+
+
+def copy_lab_docs(lab_root: Path, docs_sub: str) -> None:
+    mapping, assets_src = _lab_docs_sources(lab_root, docs_sub)
     for src, dest in mapping:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
-    assets_src = docs / "assets"
     assets_dest = DIST / "assets"
     if assets_dest.exists():
         shutil.rmtree(assets_dest)
@@ -283,12 +420,14 @@ def copy_lab_docs(lab_root: Path, docs_sub: str) -> None:
 def build() -> None:
     manifest = load_manifest()
     assert_weft_pin(manifest)
+    lab = manifest["lab_site"]
+    repo_url = lab["repo"] if lab["repo"].endswith(".git") else lab["repo"] + ".git"
+    lab_root = fetch_lab_checkout(lab["sha"], repo_url)
+    _lab_docs_sources(lab_root, lab["docs_path"])
     if DIST.exists():
         shutil.rmtree(DIST)
     DIST.mkdir(parents=True)
     copy_weft_tree()
-    lab = manifest["lab_site"]
-    lab_root = fetch_lab_checkout(lab["sha"], lab["repo"] + ".git")
     copy_lab_docs(lab_root, lab["docs_path"])
     print(f"Built {DIST} (weft site_tree @ {manifest['weft']['site_tree'][:12]}, lab @ {lab['sha'][:12]})")
 
