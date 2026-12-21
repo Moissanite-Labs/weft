@@ -87,5 +87,9 @@ def keccak256(data: bytes | bytearray | memoryview | str) -> bytes:
 
 
 def keccak256_hex(data: bytes | bytearray | memoryview | str, prefix: bool = True) -> str:
+    if type(prefix) is not bool:
+        # A config string such as "false" is truthy. It must not
+        # silently produce the prefixed form.
+        raise TypeError("prefix must be a bool")
     digest = keccak256(data).hex()
     return f"0x{digest}" if prefix else digest

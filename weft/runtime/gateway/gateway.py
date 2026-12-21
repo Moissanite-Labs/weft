@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Weft Off-Chain Gateway & Local Ledger Simulator (Codebase C5 — Interface I5)
+Weft Off-Chain Gateway & Local Ledger Simulator (Codebase C5, Interface I6)
 ============================================================================
 Bridges the bare-metal / Python runtime (`C1`, `C2`, `C6`) to the three-contract
 provenance and metabolic ledger triad (`C4`: `ProvenanceRegistry.sol`,

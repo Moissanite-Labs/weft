@@ -39,6 +39,17 @@ class TestWeftGatewayAndLedger(unittest.TestCase):
         self.assertEqual(keccak256(memoryview(b"abc")), keccak256(b"abc"))
         self.assertEqual(keccak256("abc"), keccak256(b"abc"))
 
+    def test_keccak256_hex_prefix_must_be_a_bool(self) -> None:
+        # "false" is truthy, so it used to return the prefixed form.
+        for bad in ("false", "", 0, 1, None, []):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    keccak256_hex(b"", prefix=bad)
+        self.assertEqual(
+            keccak256_hex(b"", prefix=False),
+            "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+        )
+
     def test_rpc_endpoint_guard_blocks_remote_by_default(self) -> None:
         """Issue #20/#30: gateway refuses remote RPC URLs unless allow_remote=True."""
         self.assertEqual(validate_rpc_endpoint("http://127.0.0.1:8545"), "http://127.0.0.1:8545")
