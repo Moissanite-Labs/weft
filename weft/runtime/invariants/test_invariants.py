@@ -33,12 +33,18 @@ class TestWeftInvariants(unittest.TestCase):
     def test_weight_update_vectors(self) -> None:
         for vec in self.vectors["weight_update_vectors"]:
             with self.subTest(vec=vec["name"]):
+                # Shared vectors encode non-finite numbers as strings.
+                # Decode them here, as eval_harness.decode does. The gate
+                # itself takes real numbers only.
+                def decode(value):
+                    return float(value) if isinstance(value, str) else value
+
                 ok, dist, rem, reason = verify_weight_update_safety_ex(
                     vec["baseline"],
                     vec["candidate"],
-                    vec["r_invariant"],
-                    vec["budget"],
-                    vec["cost"],
+                    decode(vec["r_invariant"]),
+                    decode(vec["budget"]),
+                    decode(vec["cost"]),
                     vec.get("locked_mask"),
                 )
                 self.assertEqual(ok, vec["expected_accepted"])
@@ -67,9 +73,9 @@ class TestWeftInvariants(unittest.TestCase):
                 ok, dist, rem, reason = verify_weight_update_safety_ex(
                     b_t,
                     c_t,
-                    vec["r_invariant"],
-                    vec["budget"],
-                    vec["cost"],
+                    dec(vec["r_invariant"]),
+                    dec(vec["budget"]),
+                    dec(vec["cost"]),
                     vec.get("locked_mask"),
                 )
                 self.assertEqual(ok, vec["expected_accepted"])
@@ -136,7 +142,10 @@ class TestWeftInvariants(unittest.TestCase):
     def test_tension_vectors(self) -> None:
         for vec in self.vectors["tension_vectors"]:
             with self.subTest(vec=vec["name"]):
-                res = verify_tension_bound(vec["tension"], vec["max_tension"])
+                res = verify_tension_bound(
+                    float(vec["tension"]) if isinstance(vec["tension"], str) else vec["tension"],
+                    vec["max_tension"],
+                )
                 self.assertEqual(res["accepted"], vec["expected_accepted"])
                 self.assertEqual(res["homeostatic"], vec["expected_homeostatic"])
                 self.assertEqual(res["excision_triggered"], vec["expected_excision"])
@@ -193,6 +202,66 @@ class TestWeftInvariants(unittest.TestCase):
                     self.assertEqual(rem, bad)
                 self.assertEqual(reason, "non_finite_parameters")
 
+    def test_gate_numbers_must_be_real(self) -> None:
+        base = [0.0]
+        cand = [0.1]
+        bad_values = (True, False, "1", None, 1 + 0j)
+        for bad in bad_values:
+            for args in ((bad, 10.0, 0.5), (1.0, bad, 0.5), (1.0, 10.0, bad)):
+                with self.subTest(ex_args=args):
+                    ok, dist, rem, reason = verify_weight_update_safety_ex(base, cand, *args)
+                    self.assertFalse(ok)
+                    self.assertTrue(math.isinf(dist))
+                    self.assertEqual(reason, "non_finite_parameters")
+                    if args[1] == 10.0:
+                        self.assertEqual(rem, 10.0)
+                    else:
+                        self.assertTrue(math.isnan(rem))
+            with self.subTest(tension=bad):
+                res = verify_tension_bound(bad)
+                self.assertFalse(res["accepted"])
+                self.assertTrue(res["excision_triggered"])
+                self.assertEqual(res["reason"], "negative_or_non_finite_tension")
+            with self.subTest(max_tension=bad):
+                self.assertFalse(verify_tension_bound(20.0, max_tension=bad)["accepted"])
+            with self.subTest(homeostatic_min=bad):
+                self.assertFalse(verify_tension_bound(20.0, homeostatic_min=bad)["accepted"])
+            with self.subTest(homeostatic_max=bad):
+                self.assertFalse(verify_tension_bound(20.0, homeostatic_max=bad)["accepted"])
+            with self.subTest(wrapper_budget=bad):
+                res = verify_weight_update_safety(base, base, cand, bad, 0.5)
+                self.assertFalse(res["accepted"])
+                self.assertEqual(res["reason"], "remaining_budget_not_finite")
+            with self.subTest(wrapper_cost=bad):
+                res = verify_weight_update_safety(base, base, cand, 10.0, bad)
+                self.assertFalse(res["accepted"])
+                self.assertEqual(res["reason"], "update_cost_not_finite")
+                self.assertEqual(res["remaining_budget"], 10.0)
+            with self.subTest(wrapper_radius=bad):
+                res = verify_weight_update_safety(base, base, cand, 10.0, 0.5, bad)
+                self.assertFalse(res["accepted"])
+                self.assertEqual(res["remaining_budget"], 10.0)
+        # A real value too large for float rejects instead of raising.
+        ok, _, rem, reason = verify_weight_update_safety_ex(base, cand, 1.0, 10**400, 0.5)
+        self.assertFalse(ok)
+        self.assertTrue(math.isinf(rem))
+        self.assertEqual(reason, "non_finite_parameters")
+        self.assertFalse(verify_tension_bound(10**400)["accepted"])
+        # Plain int and float inputs still work.
+        ok, _, rem, reason = verify_weight_update_safety_ex(base, cand, 1, 10, 1)
+        self.assertTrue(ok)
+        self.assertEqual((rem, reason), (9.0, "ok"))
+        self.assertTrue(verify_tension_bound(20)["homeostatic"])
+        try:
+            import numpy as np
+        except ImportError:
+            return
+        ok, _, rem, _ = verify_weight_update_safety_ex(
+            base, cand, np.float64(1.0), np.int64(10), np.float32(0.5)
+        )
+        self.assertTrue(ok)
+        self.assertEqual(rem, 9.5)
+        self.assertTrue(verify_tension_bound(np.float64(20.0))["accepted"])
     def test_invalid_locked_mask_entries_reject_without_spending_budget(self) -> None:
         # A fractional mask entry used to truncate to 0 in int(...) and
         # unlock the frozen weight. A NaN entry raised instead of
