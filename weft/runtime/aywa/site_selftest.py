@@ -56,6 +56,42 @@ def _sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def _load_vendored_manifest(path: str) -> dict:
+    """Read VENDORED.json and check its shape, naming the problem on failure.
+
+    Duplicate keys fail instead of keeping the last value, so a second
+    ``sources`` object cannot hide the first one from this check.
+    """
+
+    def no_duplicates(pairs: list) -> dict:
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise AssertionError(f"VENDORED.json has a duplicate key: {key!r}")
+            obj[key] = value
+        return obj
+
+    try:
+        with open(path, encoding="utf-8") as f:
+            manifest = json.load(f, object_pairs_hook=no_duplicates)
+    except AssertionError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise AssertionError(f"VENDORED.json cannot be read as JSON: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise AssertionError("VENDORED.json must hold a JSON object")
+    sources = manifest.get("sources")
+    if not isinstance(sources, dict) or not sources:
+        raise AssertionError("VENDORED.json sources must be a non-empty object")
+    for source, data in sources.items():
+        commit = data.get("commit") if isinstance(data, dict) else None
+        if not isinstance(commit, str) or not commit:
+            raise AssertionError(
+                f"VENDORED.json source {source!r} must hold a non-empty string commit"
+            )
+    return manifest
+
+
 def assert_vendored_files_intact() -> dict:
     """Eido modules and corpus widgets are copied from sibling repositories.
 
@@ -67,9 +103,13 @@ def assert_vendored_files_intact() -> dict:
     errors = check()
     if errors:
         raise AssertionError(f"vendored files changed locally: {errors}")
-    manifest = json.load(open(os.path.join(SITE, "VENDORED.json"), encoding="utf-8"))
+    manifest = _load_vendored_manifest(os.path.join(SITE, "VENDORED.json"))
     widgets = {
-        n for n in os.listdir(WIDGETS_DOC) if n.lower().endswith(".html") and n.lower() != "index.html"
+        n
+        for n in os.listdir(WIDGETS_DOC)
+        if n.lower().endswith(".html")
+        and n.lower() != "index.html"
+        and os.path.isfile(os.path.join(WIDGETS_DOC, n))
     }
     expected = {f"{seed}.html" for seed in WIDGET_SEEDS}
     if widgets != expected:
@@ -85,16 +125,25 @@ def parse_headers_file(text: str) -> list[tuple[str, dict]]:
 
     Header names are lowercased. Duplicate lines keep every value, because
     Cloudflare sends each one and the CSP count must see them all.
+
+    Lines split on ``\\n`` only and space and tab are the only indent and
+    trim characters. Python whitespace is wider than that: a non-breaking
+    space indent or a U+2028 line join would count here as a header line
+    Cloudflare never sends.
     """
+    if not isinstance(text, str):
+        raise ValueError(f"headers text must be a string, got {type(text).__name__}")
     rules: list[tuple[str, dict]] = []
-    for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
+    for raw in text.split("\n"):
+        line = raw[:-1] if raw.endswith("\r") else raw
+        stripped = line.strip(" \t")
+        if not stripped or stripped.startswith("#"):
             continue
-        if not raw[0].isspace():
-            rules.append((raw.strip(), {}))
+        if line[0] not in " \t":
+            rules.append((stripped, {}))
         elif rules:
-            name, _, value = raw.strip().partition(":")
-            rules[-1][1].setdefault(name.strip().lower(), []).append(value.strip())
+            name, _, value = stripped.partition(":")
+            rules[-1][1].setdefault(name.strip(" \t").lower(), []).append(value.strip(" \t"))
     return rules
 
 
@@ -106,9 +155,14 @@ EXPORTED_WIDGET_URLS = frozenset(f"/widgets/{seed}.html" for seed in WIDGET_SEED
 
 
 def _parse_csp(value: str) -> list[tuple[str, list[str]]]:
+    # CSP whitespace is space, tab, LF, FF, and CR. Splitting on Python
+    # whitespace would read a frame-ancestors directive joined to its
+    # value by a non-breaking space, which a browser does not see.
+    import re as _re
+
     directives = []
     for part in value.split(";"):
-        tokens = part.split()
+        tokens = [token for token in _re.split(r"[ \t\n\f\r]+", part) if token]
         if tokens:
             directives.append((tokens[0].lower(), tokens[1:]))
     return directives
@@ -124,7 +178,12 @@ def _matches(pattern: str, path: str) -> bool:
 
 def assert_security_headers() -> dict:
     """Every public HTML page has exactly one CSP rule (#70); first-party pages allow no third-party hosts."""
-    rules = parse_headers_file(open(os.path.join(SITE, "_headers"), encoding="utf-8").read())
+    headers_path = os.path.join(SITE, "_headers")
+    try:
+        with open(headers_path, encoding="utf-8") as f:
+            rules = parse_headers_file(f.read())
+    except OSError as exc:
+        raise AssertionError(f"cannot read {headers_path}: {exc}") from exc
     pages = []
     for root, _dirs, files in os.walk(SITE):
         for name in files:
@@ -138,6 +197,8 @@ def assert_security_headers() -> dict:
             else:
                 url = "/" + rel
             pages.append(url)
+    if not pages:
+        raise AssertionError(f"no HTML pages found under {SITE}; nothing was checked")
     problems = []
     for url in sorted(pages):
         csp = [

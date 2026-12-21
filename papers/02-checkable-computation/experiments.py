@@ -14,6 +14,7 @@ Deterministic: every random choice comes from a seeded generator.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import platform
@@ -668,13 +669,61 @@ def compare(a, b, path="") -> list[str]:
         if len(a) != len(b):
             return [f"{path}: length {len(a)} != {len(b)}"]
         return [d for i, (x, y) in enumerate(zip(a, b)) for d in compare(x, y, f"{path}[{i}]")]
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+    if isinstance(a, bool) or isinstance(b, bool):
+        # A boolean is not a count: True must not match 1.
+        return [] if type(a) is type(b) and a == b else [f"{path}: {a!r} != {b!r}"]
+    if isinstance(a, int) and isinstance(b, int):
+        # Counts are exact. The float tolerance below must not cover them.
+        return [] if a == b else [f"{path}: {a} != {b}"]
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return [] if math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9) else [f"{path}: {a} != {b}"]
     return [] if a == b else [f"{path}: {a!r} != {b!r}"]
 
 
+def load_baseline(path: Path) -> dict:
+    """Read the committed results file the check compares against.
+
+    Raises ValueError with a named message when the file is missing, is not
+    one JSON object, repeats a key, or carries a NaN or Infinity constant.
+    Called before any experiment runs, so a bad baseline fails at once.
+    """
+    def no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"Baseline file {path} repeats the key {key!r}")
+            out[key] = value
+        return out
+
+    def no_constants(name):
+        raise ValueError(f"Baseline file {path} carries the constant {name}")
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Baseline file {path} cannot be read: {exc.strerror or exc}") from exc
+    try:
+        data = json.loads(text, object_pairs_hook=no_duplicates, parse_constant=no_constants)
+    except ValueError as exc:
+        if str(exc).startswith("Baseline file"):
+            raise
+        raise ValueError(f"Baseline file {path} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"Baseline file {path} must hold one JSON object")
+    return data
+
+
 def main() -> None:
-    check = "--check" in sys.argv[1:]
+    parser = argparse.ArgumentParser(description="Experiments for Paper 2, 'Checkable Computation'.")
+    parser.add_argument("--check", action="store_true", help="CI: recompute, compare against results.json, write nothing")
+    args = parser.parse_args()
+    check = args.check
+    committed = None
+    if check:
+        try:
+            committed = load_baseline(HERE / "results.json")
+        except ValueError as exc:
+            sys.exit(str(exc))
     e0 = e0_reference()
     e1 = e1_rules()
     e2 = e2_fuzz()
@@ -693,7 +742,6 @@ def main() -> None:
     }
     out = json.loads(json.dumps(out))
     if check:
-        committed = json.loads((HERE / "results.json").read_text())
         diffs = compare(out, committed)
         for d in diffs[:50]:
             print(f"DIFF {d}", file=sys.stderr)

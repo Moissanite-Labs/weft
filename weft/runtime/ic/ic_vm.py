@@ -82,6 +82,30 @@ def _checked_int(value: Any, name: str) -> int:
         raise ValueError(f"{name} must be an integer, got {value!r}")
     return int(value)
 
+def _checked_valve_inputs(tension: Any, metabolic_budget: Any) -> Tuple[float, float]:
+    """Return (tension, metabolic_budget) as finite floats.
+
+    Checked on every interact() call, not only for a VLV pair, so a bad
+    value fails before any reduction instead of after earlier pairs in a
+    normalize() run have already changed the net (#384).
+    """
+    if (
+        isinstance(tension, bool)
+        or not isinstance(tension, numbers.Real)
+        or isinstance(metabolic_budget, bool)
+        or not isinstance(metabolic_budget, numbers.Real)
+    ):
+        raise ValueError("VLV tension and metabolic_budget must be real numbers")
+    try:
+        tension = float(tension)
+        metabolic_budget = float(metabolic_budget)
+    except OverflowError:
+        raise ValueError("VLV tension and metabolic_budget must be finite") from None
+    if not (math.isfinite(tension) and math.isfinite(metabolic_budget)):
+        raise ValueError("VLV tension and metabolic_budget must be finite")
+    return tension, metabolic_budget
+
+
 EXEC_DOMAIN = b"WEFT-IC-EXEC-V2:"
 
 
@@ -320,6 +344,7 @@ class FlatCombinatorVM:
     ) -> str:
         a = _checked_int(a, "a")
         b = _checked_int(b, "b")
+        tension, metabolic_budget = _checked_valve_inputs(tension, metabolic_budget)
         if not self.is_active_pair(a, b):
             raise ValueError(f"({a}, {b}) is not an active pair (principal ports wired together)")
         ta, tb = int(self.tags[a]), int(self.tags[b])
@@ -332,20 +357,6 @@ class FlatCombinatorVM:
             or ({ta, tb} == {self.DUP, self.SUP} and la == lb)
         )
         if ta == self.VLV or tb == self.VLV:
-            if (
-                isinstance(tension, bool)
-                or not isinstance(tension, numbers.Real)
-                or isinstance(metabolic_budget, bool)
-                or not isinstance(metabolic_budget, numbers.Real)
-            ):
-                raise ValueError("VLV tension and metabolic_budget must be real numbers")
-            try:
-                tension = float(tension)
-                metabolic_budget = float(metabolic_budget)
-            except OverflowError:
-                raise ValueError("VLV tension and metabolic_budget must be finite") from None
-            if not (math.isfinite(tension) and math.isfinite(metabolic_budget)):
-                raise ValueError("VLV tension and metabolic_budget must be finite")
             t_check = verify_tension_bound(tension, max_tension=TENSION_MAX)
             valve_passes = t_check["accepted"] and metabolic_budget > 0.0
             required_slots = 0 if valve_passes else 1
@@ -420,6 +431,19 @@ class FlatCombinatorVM:
     def normalize(self, max_steps: int = 10_000, **kwargs: float) -> int:
         """Reduce the lowest active pair until none remain; return the step count."""
         max_steps = _checked_int(max_steps, "max_steps")
+        if max_steps < 0:
+            raise ValueError(f"max_steps must be nonnegative, got {max_steps}")
+        unknown = sorted(set(kwargs) - {"tension", "metabolic_budget"})
+        if unknown:
+            raise TypeError(
+                f"normalize() got unexpected keyword argument(s): {', '.join(unknown)}"
+            )
+        # Check valve inputs before the first reduction, even when no pair
+        # is live, so a bad value is never silently ignored (#384).
+        tension, metabolic_budget = _checked_valve_inputs(
+            kwargs.get("tension", 22.0), kwargs.get("metabolic_budget", 100.0)
+        )
+        kwargs = {"tension": tension, "metabolic_budget": metabolic_budget}
         steps = 0
         while steps < max_steps:
             pairs = [p for p in self.active_pairs() if self.FRC not in (int(self.tags[p[0]]), int(self.tags[p[1]]))]
@@ -472,12 +496,37 @@ def _checked_step_pair(step: Any, n: int) -> Tuple[int, int]:
     """
     if not isinstance(step, dict):
         raise ValueError(f"step {n}: not a step record")
+    extra = sorted(set(step) - {"step", "a", "b", "op", "tension", "metabolic_budget"})
+    if extra:
+        raise ValueError(f"step {n}: unknown field(s): {', '.join(extra)}")
     if type(step.get("step")) is not int or step["step"] != n:
         raise ValueError(f"step {n}: numbered {step.get('step')!r}")
     a, b = step.get("a"), step.get("b")
     if type(a) is not int or type(b) is not int:
         raise ValueError(f"step {n}: a and b must be integers, got {a!r} and {b!r}")
+    if ("tension" in step) != ("metabolic_budget" in step):
+        raise ValueError(f"step {n}: tension and metabolic_budget must appear together")
+    if "tension" in step:
+        try:
+            _checked_valve_inputs(step["tension"], step["metabolic_budget"])
+        except ValueError as exc:
+            raise ValueError(f"step {n}: {exc}") from None
     return a, b
+
+
+def _check_step_valve_fields(step: Dict[str, Any], trace_entry: Dict[str, Any], n: int) -> None:
+    """Raise ValueError unless a step's valve inputs are the ones replay used.
+
+    Only a VLV step records tension and metabolic_budget in the trace.
+    Valve inputs on any other step were never read, so a record carrying
+    them does not describe the execution that replayed (#384).
+    """
+    if "tension" not in step:
+        return
+    if "tension" not in trace_entry:
+        raise ValueError(f"step {n}: tension and metabolic_budget on a step that is not a VLV step")
+    if float(step["tension"]) != trace_entry["tension"] or float(step["metabolic_budget"]) != trace_entry["metabolic_budget"]:
+        raise ValueError(f"step {n}: tension and metabolic_budget differ on replay")
 
 
 def replay_execution(initial_bcp: bytes, steps: List[Dict[str, Any]]) -> FlatCombinatorVM:
@@ -495,6 +544,7 @@ def replay_execution(initial_bcp: bytes, steps: List[Dict[str, Any]]) -> FlatCom
         op = vm.interact(a, b, **kwargs)
         if op != step.get("op"):
             raise ValueError(f"step {n}: replay gave {op!r}, record says {step.get('op')!r}")
+        _check_step_valve_fields(step, vm.trace_log[-1], n)
     return vm
 
 
@@ -522,6 +572,13 @@ def verify_execution(
     """
     reasons: List[str] = []
     first_failing_step: Optional[int] = None
+    if not isinstance(strict, bool):
+        return {
+            "status": "FAIL",
+            "first_failing_step": None,
+            "commitment": None,
+            "reasons": [f"strict must be True or False, got {strict!r}"],
+        }
     if not isinstance(steps, (list, tuple)):
         return {
             "status": "FAIL",
@@ -561,10 +618,18 @@ def verify_execution(
             reasons.append(f"step {n}: replay gave {op!r}, record says {step.get('op')!r}")
             first_failing_step = n
             break
+        try:
+            _check_step_valve_fields(step, vm.trace_log[-1], n)
+        except ValueError as exc:
+            reasons.append(str(exc))
+            first_failing_step = n
+            break
     commitment = None
     if first_failing_step is None:
         replayed_final = serialize_graph_bcp(vm)
-        if replayed_final != final_bcp:
+        if not isinstance(final_bcp, (bytes, bytearray, memoryview)):
+            reasons.append(f"final_bcp must be bytes, got {type(final_bcp).__name__}")
+        elif replayed_final != bytes(final_bcp):
             reasons.append("final graph does not match final_bcp")
         commitment = _commitment_record(
             vm.capacity, initial_bcp, vm.trace_log,
@@ -592,6 +657,11 @@ def verify_execution_record(initial_bcp: bytes, record: Dict[str, Any]) -> Dict[
     chosen, or about any VLV inputs beyond those recorded.
     """
     reasons = []
+    if not isinstance(record, dict):
+        return {"status": "FAIL", "reasons": [f"record must be a dict, got {type(record).__name__}"]}
+    if not isinstance(initial_bcp, (bytes, bytearray, memoryview)):
+        return {"status": "FAIL", "reasons": [f"initial_bcp must be bytes, got {type(initial_bcp).__name__}"]}
+    initial_bcp = bytes(initial_bcp)
     if "0x" + hashlib.sha256(initial_bcp).hexdigest() != record.get("initial_graph_sha256"):
         reasons.append("initial graph does not match the record's initial_graph_sha256")
     try:

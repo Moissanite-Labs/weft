@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for paper front matter validation in build_papers.py."""
 
+import copy
 import os
 import sys
 import tempfile
@@ -141,6 +142,128 @@ class LoadPaperTest(unittest.TestCase):
         with mock.patch.object(bp, "PAPERS", self.root):
             with self.assertRaises(SystemExit):
                 bp.find_papers()
+
+
+
+class BoundaryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def write_paper(self, text=None, name="09-test"):
+        directory = self.root / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "paper.md").write_text(
+            text if text is not None else paper_text(), encoding="utf-8")
+        return directory
+
+    def test_duplicate_and_unknown_front_matter_keys_fail(self):
+        for text in (
+                paper_text().replace('title: "Test Paper"',
+                                     'title: "Wrong"\ntitle: "Test Paper"'),
+                paper_text(extra="keyword: [alpha]\n"),
+                paper_text(extra="bogus: 123\n")):
+            with self.subTest(text=text[:60]):
+                with self.assertRaises(SystemExit):
+                    bp.load_paper(self.write_paper(text))
+
+    def test_keywords_must_not_repeat(self):
+        with self.assertRaises(SystemExit):
+            bp.load_paper(self.write_paper(
+                paper_text(extra='keywords: [alpha, " alpha "]\n')))
+
+    def test_quoted_date_must_be_a_calendar_date(self):
+        for date in ('"20260101"', '"2026-W01-4"'):
+            with self.subTest(date=date):
+                with self.assertRaises(SystemExit):
+                    bp.load_paper(self.write_paper(paper_text(date=date)))
+        meta = bp.load_paper(self.write_paper(paper_text(date='"2026-01-01"')))
+        self.assertEqual(str(meta["date"]), "2026-01-01")
+
+    def test_empty_body_fails(self):
+        with self.assertRaises(SystemExit):
+            bp.load_paper(self.write_paper(paper_text().replace("Body.\n", "")))
+
+    def test_upcoming_entries_are_checked(self):
+        path = self.root / "series.yml"
+        good = ("upcoming:\n  - number: 3\n    title: \"Eido\"\n"
+                "    subtitle: \"Style\"\n    status: \"Planned\"\n")
+        path.write_text(good, encoding="utf-8")
+        self.assertEqual([u["number"] for u in bp.load_upcoming(path)], [3])
+        for text in (
+                good.replace("number: 3", "number: 3\n    number: 4"),
+                good.replace("number: 3", "number: true"),
+                good.replace('title: "Eido"', "title: 42"),
+                good.replace('    status: "Planned"\n', ""),
+                good + good.split("upcoming:\n", 1)[1],
+                "upcoming: soon\n",
+                "planned: []\n"):
+            with self.subTest(text=text[:60]):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(SystemExit):
+                    bp.load_upcoming(path)
+
+    def manifest_fixture(self):
+        meta = bp.load_paper(self.write_paper())
+        out = self.root / "site-papers"
+        pdf = out / meta["slug"] / bp.pdf_name(meta)
+        pdf.parent.mkdir(parents=True)
+        pdf.write_bytes(b"%PDF-test")
+        manifest = {"pandoc": f"pandoc {bp.PANDOC_VERSION}", "papers": [{
+            "slug": meta["slug"], "number": meta["number"],
+            "version": meta["version"], "pdf": bp.pdf_name(meta),
+            "pdf_bytes": pdf.stat().st_size,
+            "source_sha256": meta["source_sha256"],
+            "templates_sha256": "a" * 64}]}
+        return meta, out, manifest
+
+    def test_manifest_is_checked_against_papers_and_pdf(self):
+        meta, out, manifest = self.manifest_fixture()
+        with mock.patch.object(bp, "OUT", out):
+            self.assertEqual(bp.manifest_errors(manifest, [meta], "a" * 64), [])
+            bad = []
+            dup = copy.deepcopy(manifest)
+            dup["papers"].append(copy.deepcopy(dup["papers"][0]))
+            bad.append(dup)
+            unknown = copy.deepcopy(manifest)
+            unknown["papers"][0]["slug"] = "gone"
+            bad.append(unknown)
+            wrong_pandoc = copy.deepcopy(manifest)
+            wrong_pandoc["pandoc"] = "pandoc 9.9.9"
+            bad.append(wrong_pandoc)
+            wrong_size = copy.deepcopy(manifest)
+            wrong_size["papers"][0]["pdf_bytes"] += 1
+            bad.append(wrong_size)
+            bool_size = copy.deepcopy(manifest)
+            bool_size["papers"][0]["pdf_bytes"] = True
+            bad.append(bool_size)
+            extra_key = copy.deepcopy(manifest)
+            extra_key["papers"][0]["note"] = "hi"
+            bad.append(extra_key)
+            bad.append({"papers": []})
+            bad.append([])
+            for manifest_bad in bad:
+                with self.subTest(manifest=str(manifest_bad)[:60]):
+                    self.assertTrue(
+                        bp.manifest_errors(manifest_bad, [meta], "a" * 64))
+
+    def test_previous_versions_must_be_plain_files(self):
+        meta, out, _ = self.manifest_fixture()
+        slug_dir = out / meta["slug"]
+        (slug_dir / "ml-weft-paper-9-test-paper-v0.9.pdf").write_bytes(b"x")
+        with mock.patch.object(bp, "OUT", out):
+            self.assertIn("v0.9", bp.previous_versions(meta))
+            (slug_dir / "ml-weft-paper-9-test-paper-v2.0.pdf").mkdir()
+            with self.assertRaises(SystemExit):
+                bp.previous_versions(meta)
+
+    def test_human_size_rejects_bad_sizes(self):
+        for size in (-5, True, 1.5, "10"):
+            with self.subTest(size=size):
+                with self.assertRaises(ValueError):
+                    bp.human_size(size)
+        self.assertEqual(bp.human_size(2048), "2 KB")
 
 
 if __name__ == "__main__":

@@ -125,6 +125,8 @@ class CheckLabPagesTest(unittest.TestCase):
         dist = Path(tmp.name)
         (dist / "index.html").write_text(index_html, encoding="utf-8")
         (dist / "styles.css").write_text(":root { --gold: #d9c7a0; }\n", encoding="utf-8")
+        (dist / "ml").mkdir()
+        (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
         return dist
 
     def _patched(self, dist: Path):
@@ -176,6 +178,8 @@ class HrefFormsTest(unittest.TestCase):
         (dist / "styles.css").write_text(
             ":root { --gold: #d9c7a0; }\n", encoding="utf-8"
         )
+        (dist / "ml").mkdir()
+        (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
         with (
             mock.patch.object(verify, "DIST", dist),
             mock.patch.object(verify, "WEFT", dist / "weft"),
@@ -260,6 +264,133 @@ class HeadersCatchallTest(unittest.TestCase):
     def test_unprefixed_catchall_fails(self) -> None:
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self._check_headers("/*\n  X-Test: 1\n/weft/*\n  X-Test: 1\n")
+
+class BundleShapeTest(unittest.TestCase):
+    def _dist(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        weft = dist / "weft"
+        weft.mkdir()
+        (weft / "index.html").write_text(
+            '<a href="/weft/assets/site.css">a</a>'
+            '<a href="/weft/papers/">p</a>\n',
+            encoding="utf-8",
+        )
+        (weft / "_headers").write_text("/weft/*\n  X-Test: 1\n", encoding="utf-8")
+        (dist / "index.html").write_text(
+            '<a href="https://w3ft.org/papers/">papers</a>\n', encoding="utf-8"
+        )
+        (dist / "styles.css").write_text(
+            ":root { --gold: #d9c7a0; }\n", encoding="utf-8"
+        )
+        (dist / "ml").mkdir()
+        (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
+        return dist
+
+    def _run(self, dist: Path, fn) -> None:
+        with (
+            mock.patch.object(verify, "DIST", dist),
+            mock.patch.object(verify, "WEFT", dist / "weft"),
+        ):
+            fn()
+
+    def _fails(self, dist: Path, fn) -> str:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as cm:
+            self._run(dist, fn)
+        self.assertEqual(cm.exception.code, 1)
+        return stderr.getvalue()
+
+    def test_good_bundle_passes_each_check(self) -> None:
+        dist = self._dist()
+        for fn in (
+            verify.check_exists,
+            verify.check_retired_absent,
+            verify.check_weft_rewrites,
+            verify.check_headers_catchall,
+            verify.check_lab_pages,
+        ):
+            self._run(dist, fn)
+
+    def test_broken_retired_symlink_fails(self) -> None:
+        dist = self._dist()
+        target = dist / "weft" / "assets" / "js"
+        target.mkdir(parents=True)
+        (target / "weft-loom.js").symlink_to(dist / "missing.js")
+        self.assertIn("retired path", self._fails(dist, verify.check_retired_absent))
+
+    def test_symlink_in_weft_tree_fails(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "linked.html").symlink_to(dist / "weft" / "index.html")
+        self.assertIn("symlink", self._fails(dist, verify.check_weft_rewrites))
+
+    def test_exact_and_encoded_unprefixed_paths_fail(self) -> None:
+        for text in (
+            '<a href="/assets">a</a>',
+            '<a href="/papers?x=1">p</a>',
+            '<a href="/papers#top">p</a>',
+            '<a href="/%61ssets/evil.css">a</a>',
+            '<a href="&#47;assets/evil.css">a</a>',
+            '<a href="%2fassets%2fevil.css">a</a>',
+        ):
+            with self.subTest(text=text):
+                dist = self._dist()
+                (dist / "weft" / "extra.html").write_text(text, encoding="utf-8")
+                self._fails(dist, verify.check_weft_rewrites)
+
+    def test_similar_paths_pass(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "extra.html").write_text(
+            '<a href="/assets-foo">a</a><a href="/assetsxyz">b</a>'
+            '<a href="x/assets/y">c</a>\n',
+            encoding="utf-8",
+        )
+        self._run(dist, verify.check_weft_rewrites)
+
+    def test_htm_and_xhtml_files_are_scanned(self) -> None:
+        for name in ("page.htm", "page.xhtml"):
+            with self.subTest(name=name):
+                dist = self._dist()
+                (dist / "weft" / name).write_text(
+                    '<a href="/assets/evil.css">a</a>', encoding="utf-8"
+                )
+                self._fails(dist, verify.check_weft_rewrites)
+
+    def test_missing_headers_fails_by_name(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "_headers").unlink()
+        self.assertIn("_headers", self._fails(dist, verify.check_headers_catchall))
+
+    def test_missing_lab_files_fail_by_name(self) -> None:
+        for rel in ("index.html", "styles.css", "ml/index.html"):
+            with self.subTest(rel=rel):
+                dist = self._dist()
+                (dist / rel).unlink()
+                self.assertIn(rel, self._fails(dist, verify.check_lab_pages))
+
+    def test_encoded_mirror_and_other_url_attributes_fail(self) -> None:
+        for html_text in (
+            '<a href="/%77eft/papers">m</a>',
+            '<a href="&#47;weft/papers">m</a>',
+            '<img src="https://w3ft.org.evil.example/x">',
+            '<form action="https://w3ft.org.evil.example/">',
+            '<button formaction="https://w3ft.org.evil.example/">go</button>',
+            '<video poster="https://w3ft.org.evil.example/x.png"></video>',
+            '<a href="https://w3ft&#46;org.evil.example/">x</a>',
+        ):
+            with self.subTest(html=html_text):
+                dist = self._dist()
+                (dist / "index.html").write_text(html_text, encoding="utf-8")
+                self._fails(dist, verify.check_lab_pages)
+
+    def test_valid_encoded_path_on_w3ft_passes(self) -> None:
+        dist = self._dist()
+        (dist / "index.html").write_text(
+            '<a href="https://w3ft.org/papers/a%20b">papers</a>\n',
+            encoding="utf-8",
+        )
+        self._run(dist, verify.check_lab_pages)
 
 
 if __name__ == "__main__":

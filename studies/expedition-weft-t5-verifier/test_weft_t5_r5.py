@@ -324,9 +324,103 @@ def run_all_tests() -> int:
     require_cond(rep["epistemic_status"] == "VERIFIED", "run_self_audit VERIFIED")
     passed += 1
 
+    # 10. Boundary checks: malformed nets fail before mutation, exact valve
+    # values hash, peer byte and allocation counts are checked
+    for peers in ((3, 0, 0), (4, 0, 0), (-2, 0, 0), (True, 0, 0), (1.0, 0, 0), (0, 1), (), (0, 1, 2, 0), None, "012"):
+        expect_raises(ValueError, lambda p=peers: v.encode_peer_byte(p), f"encode_peer_byte {peers!r}")  # type: ignore[arg-type]
+    require_cond(v.encode_peer_byte((0, 1, 2)) == 36, "encode_peer_byte valid")
+    require_cond(v.encode_peer_byte([-1, -1, -1]) == 63, "encode_peer_byte open list")
+
+    require_cond(v.CleanPortNet(4).allocate_lowest_slots(0) == [], "allocate 0")
+    for bad_count in (-1, True, 1.0, "1", None):
+        expect_raises(ValueError, lambda c=bad_count: v.CleanPortNet(4).allocate_lowest_slots(c), f"allocate {bad_count!r}")  # type: ignore[arg-type]
+
+    expect_raises(ValueError, lambda: v.validate_net_invariants(None), "validate None")  # type: ignore[arg-type]
+    expect_raises(ValueError, lambda: v.validate_net_invariants(make_bad_net(lambda n: n.nodes.__setitem__(0, v.CleanNode(True, 0)))), "bool tag")  # type: ignore[arg-type]
+    expect_raises(ValueError, lambda: v.validate_net_invariants(make_bad_net(lambda n: n.nodes.__setitem__(0, v.CleanNode(1.0, 0)))), "float tag")  # type: ignore[arg-type]
+    expect_raises(ValueError, lambda: v.validate_net_invariants(make_bad_net(lambda n: n.nodes.__setitem__(0, (v.CON, 0)))), "tuple node")  # type: ignore[arg-type]
+    expect_raises(
+        ValueError,
+        lambda: v.validate_net_invariants(make_bad_net(lambda n: (n.wires.__setitem__((0, True), (1, 0)), n.wires.__setitem__((1, 0), (0, True))))),
+        "bool wire port",
+    )
+    expect_raises(
+        ValueError,
+        lambda: v.validate_net_invariants(make_bad_net(lambda n: n.wires.__setitem__((0, 0), [1, 0]))),
+        "list wire target",
+    )
+    bad_cap = make_bad_net(lambda n: None)
+    bad_cap.capacity = 4.0  # type: ignore[assignment]
+    expect_raises(ValueError, lambda: v.encode_bcp_v2(bad_cap), "float capacity")
+    bad_cap.capacity = 2**32
+    expect_raises(ValueError, lambda: v.encode_bcp_v2(bad_cap), "capacity 2**32")
+    expect_raises(ValueError, lambda: make_bad_net(lambda n: n.nodes.__setitem__(0, v.CleanNode(9, 0))).open_boundary_ports(), "open ports bad tag")
+    expect_raises(ValueError, lambda: make_bad_net(lambda n: n.wires.__setitem__((0, 0), "x")).active_pairs(), "active pairs bad peer")  # type: ignore[arg-type]
+
+    # A malformed net fails before the step mutates it
+    net_bad = v.CleanPortNet(8)
+    net_bad.nodes[0] = v.CleanNode(v.CON, 0)
+    net_bad.nodes[1] = v.CleanNode(v.CON, 0)
+    net_bad.nodes[2] = v.CleanNode(v.ERA, 0)
+    net_bad.wires = {(0, 0): (1, 0), (1, 0): (0, 0), (2, 1): (0, 1), (0, 1): (2, 1)}
+    nodes_before = dict(net_bad.nodes)
+    wires_before = dict(net_bad.wires)
+    expect_raises(ValueError, lambda: v.step_clean_net(net_bad, 0, 1), "step beyond-arity wire")
+    require_cond(net_bad.nodes == nodes_before and net_bad.wires == wires_before, "malformed net unmutated")
+    net_loop = v.CleanPortNet(4)
+    net_loop.nodes[0] = v.CleanNode(v.CON, 0)
+    net_loop.wires[(0, 0)] = (0, 0)
+    expect_raises(ValueError, lambda: v.step_clean_net(net_loop, 0, 0), "step self-port a == b")
+    require_cond(0 in net_loop.nodes, "self-port net unmutated")
+
+    expect_raises(
+        ValueError,
+        lambda: v.step_clean_net(make_vlv_pair(), 0, 1, tension=1.5, metabolic_budget=1, allow_legacy_float_valve="false"),  # type: ignore[arg-type]
+        "string legacy flag",
+    )
+    expect_raises(
+        ValueError,
+        lambda: v.verify_trace_clean_room(init_bcp, steps, final_bcp, reject_asymmetric_vlv_pair="false"),  # type: ignore[arg-type]
+        "string reject flag",
+    )
+
+    # Fraction tension and budget verify and hash; integer Fraction matches int
+    nv_frac = make_vlv_pair()
+    frac_init = v.encode_bcp_v2(nv_frac)
+    frac_res = v.step_clean_net(nv_frac, 0, 1, tension=Fraction(3, 2), metabolic_budget=Fraction(1, 1000))
+    frac_final = v.encode_bcp_v2(nv_frac)
+    frac_rec = v.verify_trace_clean_room(
+        frac_init,
+        [{"step": 1, "a": 0, "b": 1, "op": frac_res["op"], "tension": Fraction(3, 2), "metabolic_budget": Fraction(1, 1000)}],
+        frac_final,
+    )
+    require_cond(frac_rec["status"] == "PASS", "Fraction valve trace pass")
+    nv_int = make_vlv_pair()
+    int_init = v.encode_bcp_v2(nv_int)
+    int_res = v.step_clean_net(nv_int, 0, 1, tension=20, metabolic_budget=10)
+    int_final = v.encode_bcp_v2(nv_int)
+    int_rec = v.verify_trace_clean_room(
+        int_init,
+        [{"step": 1, "a": 0, "b": 1, "op": int_res["op"], "tension": Fraction(20, 1), "metabolic_budget": Fraction(10, 1)}],
+        int_final,
+    )
+    require_cond(
+        int_rec["trace_commitment_sha256"] == vrec["trace_commitment_sha256"],
+        "integer Fraction commitment matches int",
+    )
+
+    for bad_steps in ([{"x": math.nan}], [{"x": math.inf}], [{1: "a"}], [{"x": (1, 2)}], [{"x": {1, 2}}], "steps"):
+        expect_raises(
+            ValueError,
+            lambda b=bad_steps: v.compute_exec_commitment_sha256(b"a", b, b"b"),  # type: ignore[arg-type]
+            f"commitment bad steps {bad_steps!r}",
+        )
+    expect_raises(ValueError, lambda: v.compute_exec_commitment_sha256("a", [], b"b"), "commitment str packet")  # type: ignore[arg-type]
+    passed += 1
+
     return passed
 
 
 if __name__ == "__main__":
     n_groups = run_all_tests()
-    print(f"WEFT_T5_R5_TESTS_OK: {n_groups}/9 test groups passed")
+    print(f"WEFT_T5_R5_TESTS_OK: {n_groups}/10 test groups passed")

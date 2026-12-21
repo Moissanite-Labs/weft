@@ -4,6 +4,6 @@ Program-level direction documents live here. They propose falsifiable research l
 
 | Direction | Status |
 | --- | --- |
-| [Beyond tokens: internal representations and external language](directions/beyond-tokens-internal-representations.md) | Proposed; experiments not yet run in-repo |
+| [Beyond tokens: inference where language is only an edge decoder](directions/beyond-tokens-internal-representations.md) | Proposed; experiments not yet run in-repo |
 
 See also the [experiment cards](../program/experiment-cards.md) (card **E09** for typed versus latent communication) and the [build program](../program/build-program.md).

@@ -43,6 +43,7 @@ import ctypes
 import gc
 import hashlib
 import math
+import numbers
 import os
 import time
 from multiprocessing import shared_memory
@@ -369,6 +370,35 @@ def verify_watermark_retention(
     }
 
 
+def _check_whole_number(name: str, value: Any) -> int:
+    """Return `value` as an int if it is a whole number, else raise ValueError.
+
+    Bool is rejected: it is a flag, not a count or a seed. NumPy integers
+    pass through `numbers.Integral` (#336).
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise ValueError(f"{name} must be a whole number, got {value!r}")
+    return int(value)
+
+
+def _check_finite_real(name: str, value: Any) -> float:
+    """Return `value` as a float if it is a finite real number, else raise.
+
+    Bool is rejected: it is a flag, not a budget or a radius. Zero and
+    negative values pass here and reach the invariant gate, which rejects
+    them and reports the run as failed (#336).
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise ValueError(f"{name} must be a finite real number, got {value!r}")
+    try:
+        checked = float(value)
+    except OverflowError:
+        raise ValueError(f"{name} must be a finite real number, got {value!r}") from None
+    if not math.isfinite(checked):
+        raise ValueError(f"{name} must be a finite real number, got {value!r}")
+    return checked
+
+
 def adjust_homeostatic_mutation_scale(
     sigma: float,
     tension: float,
@@ -392,8 +422,27 @@ def run_weft_plasm_cycle(
     initial_budget: Optional[float] = None,
     perturbation_seed: Optional[int] = None,
 ) -> Dict[str, Any]:
+    # Check every argument before the device probe and any arena work, so a
+    # bad value fails at entry and names the argument (#336). The count that
+    # executes is the count the report carries.
     if cycles is not None:
-        generations = int(cycles)
+        iterations_requested = _check_whole_number("cycles", cycles)
+    else:
+        iterations_requested = _check_whole_number("generations", generations)
+    if seed_phrase is not None and not isinstance(seed_phrase, str):
+        raise ValueError(f"seed_phrase must be a string or None, got {seed_phrase!r}")
+    if shm_name is not None and not isinstance(shm_name, str):
+        raise ValueError(f"shm_name must be a string or None, got {shm_name!r}")
+    eff_budget = 100.0 if initial_budget is None else _check_finite_real("initial_budget", initial_budget)
+    eff_r_invariant = R_INVARIANT if r_invariant is None else _check_finite_real("r_invariant", r_invariant)
+    if perturbation_seed is not None:
+        checked_seed = _check_whole_number("perturbation_seed", perturbation_seed)
+        if not 0 <= checked_seed < 2**63:
+            raise ValueError(
+                f"perturbation_seed must satisfy 0 <= seed < 2**63, got {perturbation_seed!r}"
+            )
+    else:
+        checked_seed = None
     """
     Execute an end-to-end mitotic cycle over the POSIX shared-memory substrate,
     enforcing the C2 invariant gate, core-freezing plasticity mask, target-directed
@@ -406,14 +455,11 @@ def run_weft_plasm_cycle(
     than raising. Generations ≥ 1 report both the proposed candidate's and the
     held (committed-state) final error.
     """
-    iterations_requested = int(generations)
     device = select_compute_device()
     effective_seed_phrase = seed_phrase if seed_phrase is not None else os.environ.get("WEFT_SEED", DEFAULT_SEED_PHRASE)
-    eff_budget = 100.0 if initial_budget is None else float(initial_budget)
-    eff_r_invariant = R_INVARIANT if r_invariant is None else float(r_invariant)
     dim = 256
     core_rows = dim // 4
-    noise_seed = int(perturbation_seed) if perturbation_seed is not None else int.from_bytes(
+    noise_seed = checked_seed if checked_seed is not None else int.from_bytes(
         hashlib.sha256(effective_seed_phrase.encode("utf-8")).digest()[:8], "big"
     ) % (2**63)
 
@@ -493,7 +539,7 @@ def run_weft_plasm_cycle(
         history: List[Dict[str, Any]] = []
         t0 = time.perf_counter()
 
-        for gen in range(1, generations + 1):
+        for gen in range(1, iterations_requested + 1):
             with torch.no_grad():
                 mask = compute_plasticity_mask(w_core, core_rows=core_rows)
                 parent_out = torch.matmul(x_in, w_core)

@@ -59,10 +59,12 @@ You need Python 3.12 or newer, Node 20 or newer, and a C11 compiler.
 git clone https://github.com/Moissanite-Labs/weft
 cd weft
 python3 -m venv .venv && . .venv/bin/activate
-pip install numpy torch
+pip install -r scripts/requirements-ci.txt
 ```
 
-CI runs the commands in the [README quick start](README.md#quick-start), plus:
+CI runs the core checks in the [README quick start](README.md#quick-start) and more.
+The full set is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Among the
+extra steps are:
 
 ```bash
 python3 weft/runtime/aywa/weft_daemon.py --self-test

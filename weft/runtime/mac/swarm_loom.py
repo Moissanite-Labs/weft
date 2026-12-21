@@ -79,8 +79,26 @@ SWARM_HEADER_SIZE = ctypes.sizeof(SwarmArenaHeader)
 assert SWARM_HEADER_SIZE == 32, f"Header size must be 32 bytes, got {SWARM_HEADER_SIZE}"
 
 
+_UINT32_MAX = 2**32 - 1
+
+
+def _strict_positive_uint32(name: str, value: Any) -> int:
+    """Return value as an int if it is a positive whole number that fits
+    a uint32 header field. Bool is excluded. NumPy integers are accepted."""
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be a positive whole number, got {value!r}")
+    value = int(value)
+    if value < 1 or value > _UINT32_MAX:
+        raise ValueError(
+            f"{name} must lie in [1, {_UINT32_MAX}], got {value}"
+        )
+    return value
+
+
 def compute_swarm_arena_size(n_cells: int, dim: int) -> int:
     """Calculate the exact byte requirement for the shared-memory buffer."""
+    n_cells = _strict_positive_uint32("n_cells", n_cells)
+    dim = _strict_positive_uint32("dim", dim)
     header_bytes = SWARM_HEADER_SIZE
     focal_bytes = n_cells * dim * dim * 4
     energy_bytes = n_cells * 4
@@ -105,38 +123,82 @@ class StratifiedSwarmArena:
     ):
         self.name = check_shm_name(name)
         self._closed = False
-
+        if not isinstance(create, bool):
+            raise ValueError(f"create must be a bool, got {create!r}")
         if create:
+            # Validate before any segment is unlinked, created, or written,
+            # so a bad dimension cannot leak or replace a segment.
+            n_cells = _strict_positive_uint32("n_cells", n_cells)
+            dim = _strict_positive_uint32("dim", dim)
+            n_niches = _strict_positive_uint32("n_niches", n_niches)
+            size = compute_swarm_arena_size(n_cells, dim)
             try:
                 stale = shared_memory.SharedMemory(name=self.name, create=False)
                 stale.close()
                 stale.unlink()
             except FileNotFoundError:
                 pass
-            self.size = compute_swarm_arena_size(n_cells, dim)
             self.shm = shared_memory.SharedMemory(
-                name=self.name, create=True, size=self.size
+                name=self.name, create=True, size=size
             )
-            self.header_view: Optional[SwarmArenaHeader] = (
-                SwarmArenaHeader.from_buffer(self.shm.buf)
-            )
-            self.header_view.generation_epoch = 0
-            self.header_view.colony_size = n_cells
-            self.header_view.dim = dim
-            self.header_view.n_niches = n_niches
-            self.header_view.reserved = 0
-            self.header_view.mean_tension = 0.0
-            self.n_cells = n_cells
-            self.dim = dim
-            self.n_niches = n_niches
+            try:
+                self.size = size
+                self.header_view: Optional[SwarmArenaHeader] = (
+                    SwarmArenaHeader.from_buffer(self.shm.buf)
+                )
+                self.header_view.generation_epoch = 0
+                self.header_view.colony_size = n_cells
+                self.header_view.dim = dim
+                self.header_view.n_niches = n_niches
+                self.header_view.reserved = 0
+                self.header_view.mean_tension = 0.0
+                self.n_cells = n_cells
+                self.dim = dim
+                self.n_niches = n_niches
+                self._build_views()
+            except BaseException:
+                self.header_view = None
+                self.shm.close()
+                try:
+                    self.shm.unlink()
+                except FileNotFoundError:
+                    pass
+                raise
         else:
             self.shm = shared_memory.SharedMemory(name=self.name, create=False)
-            self.size = self.shm.size
-            self.header_view = SwarmArenaHeader.from_buffer(self.shm.buf)
-            self.n_cells = int(self.header_view.colony_size)
-            self.dim = int(self.header_view.dim)
-            self.n_niches = int(self.header_view.n_niches)
+            try:
+                self.size = self.shm.size
+                if self.size < SWARM_HEADER_SIZE:
+                    raise ValueError(
+                        f"shared memory segment {self.name!r} holds "
+                        f"{self.size} bytes, less than the "
+                        f"{SWARM_HEADER_SIZE}-byte swarm header"
+                    )
+                self.header_view = SwarmArenaHeader.from_buffer(self.shm.buf)
+                self.n_cells = _strict_positive_uint32(
+                    "header colony_size", int(self.header_view.colony_size)
+                )
+                self.dim = _strict_positive_uint32(
+                    "header dim", int(self.header_view.dim)
+                )
+                self.n_niches = _strict_positive_uint32(
+                    "header n_niches", int(self.header_view.n_niches)
+                )
+                required = compute_swarm_arena_size(self.n_cells, self.dim)
+                if self.size < required:
+                    raise ValueError(
+                        f"shared memory segment {self.name!r} holds "
+                        f"{self.size} bytes, less than the {required} bytes "
+                        f"its header describes "
+                        f"(colony_size={self.n_cells}, dim={self.dim})"
+                    )
+                self._build_views()
+            except BaseException:
+                self.header_view = None
+                self.shm.close()
+                raise
 
+    def _build_views(self) -> None:
         focal_offset = SWARM_HEADER_SIZE
         energy_offset = focal_offset + self.n_cells * self.dim * self.dim * 4
         niche_offset = energy_offset + self.n_cells * 4
@@ -170,6 +232,8 @@ class StratifiedSwarmArena:
 
     def close(self, unlink: bool = False) -> None:
         """Safely close and optionally unlink shared memory."""
+        if not isinstance(unlink, bool):
+            raise ValueError(f"unlink must be a bool, got {unlink!r}")
         if self._closed:
             return
         self.release_views()
@@ -1166,17 +1230,57 @@ def within_shard_midrank_pool(
     the mean can still rank a cell below one it beats on every shared shard.
 
     Raises ``ValueError`` on a non-finite score or a cell listed twice in one
-    shard. Empty shards are skipped.
+    shard. Empty shards are skipped. Cell ids must be whole numbers and
+    scores must be int or float values. Bool, string, and other types are
+    rejected instead of converted. NumPy integers and floats are accepted.
     """
+    if isinstance(shard_cell_scores, (str, bytes, dict)) or shard_cell_scores is None:
+        raise ValueError(
+            "shard_cell_scores must be a sequence of shards, "
+            f"got {shard_cell_scores!r}"
+        )
     accum: Dict[int, list] = {}
     for shard_index, shard in enumerate(shard_cell_scores):
-        n = len(shard)
+        if isinstance(shard, (str, bytes, dict)) or shard is None:
+            raise ValueError(
+                f"shard {shard_index} must be a sequence of "
+                f"(cell_id, score) pairs, got {shard!r}"
+            )
+        pairs = list(shard)
+        n = len(pairs)
         if n == 0:
             continue
-        ids = [cid for cid, _ in shard]
+        ids = []
+        scores = []
+        for pair in pairs:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise ValueError(
+                    f"shard {shard_index} entries must be "
+                    f"(cell_id, score) pairs, got {pair!r}"
+                )
+            cid, score = pair
+            if isinstance(cid, bool) or not isinstance(cid, (int, np.integer)):
+                raise ValueError(
+                    f"shard {shard_index} cell id must be a whole "
+                    f"number, got {cid!r}"
+                )
+            if isinstance(score, bool) or not isinstance(
+                score, (int, float, np.integer, np.floating)
+            ):
+                raise ValueError(
+                    f"shard {shard_index} score must be an int or "
+                    f"float, got {score!r}"
+                )
+            try:
+                score = float(score)
+            except OverflowError:
+                raise ValueError(
+                    f"shard {shard_index} has a non-finite score"
+                ) from None
+            ids.append(int(cid))
+            scores.append(score)
         if len(set(ids)) != n:
             raise ValueError(f"shard {shard_index} lists a cell more than once")
-        scores = [float(s) for _, s in shard]
         if not all(math.isfinite(s) for s in scores):
             raise ValueError(f"shard {shard_index} has a non-finite score")
         for cid, s in zip(ids, scores):

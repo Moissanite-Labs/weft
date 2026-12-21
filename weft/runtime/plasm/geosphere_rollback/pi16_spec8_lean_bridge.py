@@ -129,11 +129,53 @@ def _finite_f32(val: Any, code: str, name: str) -> float:
     return out
 
 
+def _require_json_shape(obj: Any) -> None:
+    """Reject values JSON cannot carry without conversion or collision.
+
+    Allowed at any depth: None, bool, int, finite float, str, list, and
+    dict with string keys. Tuples, int/bool keys, and non-finite floats
+    would otherwise share canonical bytes with a different object, and
+    sets or bytes would raise a bare TypeError from json.dumps.
+    """
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        val, depth = stack.pop()
+        require_ok(depth <= 200, "CANONICAL_JSON_BAD", "nesting deeper than 200")
+        if val is None or isinstance(val, (bool, int, str)):
+            continue
+        if isinstance(val, float):
+            require_ok(math.isfinite(val), "CANONICAL_JSON_BAD", "non-finite float")
+            continue
+        if isinstance(val, list):
+            stack.extend((item, depth + 1) for item in val)
+            continue
+        if isinstance(val, dict):
+            for key, item in val.items():
+                require_ok(
+                    isinstance(key, str),
+                    "CANONICAL_JSON_BAD",
+                    f"dict key must be str, got {type(key).__name__}",
+                )
+                stack.append((item, depth + 1))
+            continue
+        raise WeftHolonomyError(
+            "CANONICAL_JSON_BAD", f"value of type {type(val).__name__} is not JSON"
+        )
+
+
 def canonical_json_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    _require_json_shape(obj)
+    return json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
 
 
 def sha256_hex(data: bytes) -> str:
+    require_ok(
+        isinstance(data, (bytes, bytearray)),
+        "SHA256_INPUT_BAD",
+        "data must be bytes or bytearray",
+    )
     return hashlib.sha256(data).hexdigest()
 
 
@@ -167,8 +209,19 @@ def quat_mul(
     p: tuple[float, float, float, float],
     q: tuple[float, float, float, float],
 ) -> tuple[float, float, float, float]:
-    pw, px, py, pz = p
-    qw, qx, qy, qz = q
+    p_seq = _require_seq_len(p, 4, "QUAT_MUL_BAD", "p")
+    q_seq = _require_seq_len(q, 4, "QUAT_MUL_BAD", "q")
+    for name, seq in (("p", p_seq), ("q", q_seq)):
+        for c in seq:
+            require_ok(
+                isinstance(c, (int, float))
+                and not isinstance(c, bool)
+                and math.isfinite(c),
+                "QUAT_MUL_BAD",
+                f"{name} elements must be finite real numbers",
+            )
+    pw, px, py, pz = p_seq
+    qw, qx, qy, qz = q_seq
     return (
         f32(pw * qw - px * qx - py * qy - pz * qz),
         f32(pw * qx + px * qw + py * qz - pz * qy),
@@ -244,6 +297,7 @@ def compute_state_bytes_saved(
     for t_raw in seq_lens:
         t_val = _require_strict_int(t_raw, "BAD_SEQ_LENS", "seq_len")
         require_ok(t_val > 0, "BAD_SEQ_LENS", "seq_len must be > 0")
+        require_ok(t_val not in clean_seq_lens, "BAD_SEQ_LENS", f"duplicate seq_len {t_val}")
         clean_seq_lens.append(t_val)
 
     spinor_bytes = WEFT_PI_T0_BYTES_PER_SPINOR
@@ -404,6 +458,12 @@ class Spec8HolonomyEngine:
 
     def rollback_16b(self, ckpt: Spec8Checkpoint) -> dict[str, Any]:
         """Atomically validate & restore SU(2) spinors from 16 B Pi_{t0} packets and S_prefix."""
+        require_ok(
+            isinstance(ckpt, Spec8Checkpoint), "CKPT_BAD", "ckpt must be a Spec8Checkpoint"
+        )
+        _require_strict_int(ckpt.step_id, "CKPT_BAD", "step_id")
+        require_ok(ckpt.step_id >= 0, "CKPT_BAD", "step_id must be >= 0")
+        require_ok(isinstance(ckpt.state_sha256, str), "CKPT_BAD", "state_sha256 must be str")
         pi_list = _require_seq_len(ckpt.pi_t0_bytes_list, SPEC8_SPINORS_PER_HEAD, "CKPT_SPINOR_COUNT_BAD", "pi_t0_bytes_list")
         s_rows = _require_seq_len(ckpt.s_prefix_snapshot, SPEC8_DIM, "CKPT_PREFIX_SHAPE_BAD", "s_prefix_snapshot")
         restored_u = [unpack_pi_t0_16b(raw_b) for raw_b in pi_list]
@@ -433,7 +493,10 @@ class Spec8HolonomyEngine:
         seed: int = 42,
     ) -> dict[str, Any]:
         """Deterministically construct the 6,400 B SMEM Spec8 Woodbury arena for N = 8 branches."""
+        require_ok(isinstance(goal_id, str), "BAD_GOAL_ID", "goal_id must be str")
         tactics = _require_seq_len(branch_tactics, SPEC8_BRANCHES, "NEED_8_BRANCHES", "branch_tactics")
+        for tactic in tactics:
+            require_ok(isinstance(tactic, str), "BAD_BRANCH_TACTIC", "each tactic must be str")
         s_val = _require_strict_int(seed, "BAD_SEED", "seed")
         xt_8x8: list[list[list[int]]] = []
         sc_8x8: list[list[float]] = []
@@ -638,6 +701,7 @@ def _match_lean4_char_literal_end(src: str, i: int, n: int) -> int | None:
 
 def strip_lean4_source(src: str) -> str:
     """R13b O(n) in_ident Lean 4 nested-comment and Char-literal stripper."""
+    require_ok(isinstance(src, str), "LEAN4_SOURCE_BAD", "src must be str")
     out: list[str] = []
     i = 0
     n = len(src)
@@ -686,6 +750,8 @@ def strip_lean4_source(src: str) -> str:
 
 def static_r13b_prefilter(src: str) -> list[str]:
     """Return triggered R13b static trust-escape rule IDs (empty list = clean)."""
+    if not isinstance(src, str):
+        return ["R00_BAD_SOURCE"]
     if "\r" in src or "\x00" in src:
         return ["R00_BAD_CONTROL_CHARS"]
     try:
@@ -697,7 +763,9 @@ def static_r13b_prefilter(src: str) -> list[str]:
 
 def parse_lean4_print_axioms(stdout: str, expected_theorem: str) -> tuple[bool, str, str, list[str]]:
     """Parse strict `#print axioms` output: allow only `propext` and `Quot.sound`."""
-    lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+    if not isinstance(stdout, str) or not isinstance(expected_theorem, str):
+        return (False, "R13B_AXIOM_STDOUT_BAD", "stdout and expected_theorem must be str", [])
+    lines = [ln.strip(" \t\r") for ln in stdout.split("\n") if ln.strip(" \t\r")]
     if len(lines) != 1:
         return (False, "R13B_AXIOM_STDOUT_BAD", f"unexpected_lines={len(lines)}", [])
     m_none = _AXIOM_NONE_RE.match(lines[0])
@@ -708,7 +776,12 @@ def parse_lean4_print_axioms(stdout: str, expected_theorem: str) -> tuple[bool, 
     theorem_seen = matched.group(1)  # type: ignore[union-attr]
     if theorem_seen != expected_theorem:
         return (False, "R13B_THEOREM_NAME_MISMATCH", theorem_seen, [])
-    axioms = [] if m_dep is None else [a.strip() for a in m_dep.group(2).split(",") if a.strip()]
+    if m_dep is None:
+        axioms = []
+    else:
+        axioms = [a.strip(" \t") for a in m_dep.group(2).split(",")]
+        if not axioms or any(not a for a in axioms) or len(set(axioms)) != len(axioms):
+            return (False, "R13B_AXIOM_PARSE_FAIL", lines[0][:80], [])
     bad_axioms = [ax for ax in axioms if ax not in _ALLOWED_LEAN_AXIOMS]
     if bad_axioms:
         return (False, "R13B_FORBIDDEN_AXIOM", ",".join(bad_axioms), axioms)

@@ -52,10 +52,17 @@ class Net:
     _next: int = 0
 
     # -- construction ----------------------------------------------------
-    def add(self, kind: int, label: int = 0) -> int:
-        _check_kind_label(kind, label)
+    def _check_containers(self) -> None:
+        for name in ("kind", "label", "wire"):
+            value = getattr(self, name)
+            if not isinstance(value, dict):
+                raise ValueError(f"net {name} must be a dict, got {value!r}")
         if not _is_int(self._next) or self._next < 0:
             raise ValueError(f"next agent id must be a non-negative integer, got {self._next!r}")
+
+    def add(self, kind: int, label: int = 0) -> int:
+        _check_kind_label(kind, label)
+        self._check_containers()
         a = self._next
         while a in self.kind or a in self.label:
             a += 1
@@ -75,6 +82,7 @@ class Net:
             raise ValueError(f"port {p!r} is outside the ports of {NAMES[self.kind[a]]}")
 
     def link(self, p, q) -> None:
+        self._check_containers()
         self._check_port(p)
         self._check_port(q)
         if p == q:
@@ -86,17 +94,20 @@ class Net:
         self.wire[q] = p
 
     def ports(self, a: int):
+        self._check_containers()
         if not _is_int(a) or a not in self.kind:
             raise ValueError(f"agent {a!r} is not in the net")
         _check_kind_label(self.kind[a], self.label.get(a))
         return [(a, i) for i in range(ARITY[self.kind[a]] + 1)]
 
     def copy(self) -> "Net":
+        self._check_containers()
         return Net(dict(self.kind), dict(self.label), dict(self.wire), self._next)
 
     # -- validity ---------------------------------------------------------
     def check(self) -> None:
         """Raise if the net is not a closed, well-formed port graph."""
+        self._check_containers()
         if set(self.kind) != set(self.label):
             raise ValueError("every agent must have exactly one kind and one label")
         for a in self.kind:
@@ -112,10 +123,9 @@ class Net:
                 raise ValueError(f"wire {p}->{q} is not reciprocal")
 
     def active_pairs(self) -> list[tuple[int, int]]:
+        self.check()
         out = []
         for a in sorted(self.kind):
-            if (a, 0) not in self.wire:
-                raise ValueError("every port must be wired exactly once (closed net)")
             b, i = self.wire[(a, 0)]
             if i == 0 and a < b:
                 out.append((a, b))
@@ -170,6 +180,7 @@ class Net:
             self.wire[q] = p
 
     def reduce(self, a: int, b: int) -> str:
+        self.check()
         if not _is_int(a) or not _is_int(b) or a == b:
             raise ValueError("not an active pair")
         if self.wire.get((a, 0)) != (b, 0):
@@ -233,8 +244,10 @@ def random_closed_net(rng: random.Random, n_agents: int, simple: bool, labels: i
     for weight in weights:
         if type(weight) not in (int, float) or not math.isfinite(weight) or weight < 0:
             raise ValueError(f"weights must be finite and non-negative, got {weights!r}")
-    if sum(weights) <= 0:
-        raise ValueError("weights must not all be zero")
+    if not isinstance(rng, random.Random):
+        raise ValueError(f"rng must be a random.Random, got {rng!r}")
+    if sum(weights) <= 0 or not math.isfinite(sum(weights)):
+        raise ValueError(f"weights must have a finite, positive total, got {weights!r}")
     for _ in range(max_tries):
         net = Net()
         for _ in range(n_agents):
@@ -256,7 +269,14 @@ def random_closed_net(rng: random.Random, n_agents: int, simple: bool, labels: i
     raise RuntimeError("could not generate a net with the requested properties")
 
 
+def _check_net(net) -> None:
+    if not isinstance(net, Net):
+        raise ValueError(f"net must be a Net, got {net!r}")
+    net.check()
+
+
 def is_simple(net: Net) -> bool:
+    _check_net(net)
     seen = set()
     for p, q in net.wire.items():
         if p[0] == q[0]:
@@ -271,6 +291,7 @@ def is_simple(net: Net) -> bool:
 
 def to_nx(net: Net):
     """Port-expanded graph for isomorphism checks (agents and ports are nodes)."""
+    _check_net(net)
     import networkx as nx
 
     g = nx.Graph()

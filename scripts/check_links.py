@@ -51,13 +51,76 @@ SKIP_PREFIXES = (
 
 def is_checked_target(target):
     """True when the target is a path inside this repo."""
+    target = target.strip()
     if not target:
         return False
-    if target.startswith("#"):
+    if target.startswith(("#", "?")):
+        # An anchor or a query alone points at the current page.
         return False
     if target.lower().startswith(SKIP_PREFIXES):
         return False
     return True
+
+
+def srcset_urls(value):
+    """The candidate URLs in a srcset value.
+
+    A URL runs to the next space, so a comma inside it (a data URI, a
+    file name with a comma) stays part of the URL. Descriptors after
+    the URL run to the next comma, which starts the next candidate.
+    """
+    urls = []
+    i, n = 0, len(value)
+    while i < n:
+        while i < n and value[i] in " \t\n\r\f,":
+            i += 1
+        if i >= n:
+            break
+        start = i
+        while i < n and value[i] not in " \t\n\r\f":
+            i += 1
+        url = value[start:i]
+        if url.endswith(","):
+            url = url.rstrip(",")
+            if url:
+                urls.append(url)
+            continue
+        urls.append(url)
+        while i < n and value[i] != ",":
+            i += 1
+    return urls
+
+
+def blank_markdown_code(text):
+    """Blank out fenced blocks and inline code spans, keeping line numbers.
+
+    Link-shaped text in code is not a link a reader can click. Every
+    non-newline character of code becomes a space, so the lines that
+    remain keep their numbers.
+    """
+    lines = text.split("\n")
+    fence = None
+    for i, line in enumerate(lines):
+        stripped = line.lstrip()
+        marker = None
+        for ch in ("`", "~"):
+            if stripped.startswith(ch * 3):
+                marker = ch
+                break
+        if fence is None and marker:
+            fence = marker
+            lines[i] = " " * len(line)
+        elif fence is not None:
+            lines[i] = " " * len(line)
+            if marker == fence:
+                fence = None
+    text = "\n".join(lines)
+    return re.sub(
+        r"(`+)(.+?)\1",
+        lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0)),
+        text,
+        flags=re.DOTALL,
+    )
 
 
 def _bare_target(target):
@@ -81,13 +144,11 @@ class LinkFinder(html.parser.HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         for name, value in attrs:
-            if name in ("href", "src") and value:
-                self.links.append((self.getpos()[0], value))
+            if name in ("href", "src", "poster") and value and value.strip():
+                self.links.append((self.getpos()[0], value.strip()))
             elif name == "srcset" and value:
-                for part in value.split(","):
-                    url = part.strip().split(" ", 1)[0]
-                    if url:
-                        self.links.append((self.getpos()[0], url))
+                for url in srcset_urls(value):
+                    self.links.append((self.getpos()[0], url))
 
 
 def links_in_file(path, relpath):
@@ -95,7 +156,8 @@ def links_in_file(path, relpath):
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     found = []
-    if relpath.endswith(".md"):
+    if relpath.lower().endswith(".md"):
+        text = blank_markdown_code(text)
         for lineno, line in enumerate(text.splitlines(), 1):
             for match in MARKDOWN_LINK.finditer(line):
                 found.append((lineno, _bare_target(match.group(1))))
@@ -132,22 +194,45 @@ def resolve(root, source_relpath, target):
         allowed = root
     if os.path.commonpath([resolved, allowed]) != allowed:
         return None
+    # A symlink inside the tree can still point out of it. The real
+    # path has to stay inside the allowed tree too.
+    real_allowed = os.path.realpath(allowed)
+    real_resolved = os.path.realpath(resolved)
+    if os.path.commonpath([real_resolved, real_allowed]) != real_allowed:
+        return None
     return resolved
 
 
 def scan(root):
     """Return (checked, missing) for the links in README and site files."""
-    sources = [os.path.join(root, "README.md")]
-    site_dir = os.path.join(root, "site")
-    for dirpath, _dirnames, filenames in os.walk(site_dir):
-        for name in sorted(filenames):
-            if name.endswith((".html", ".md")):
-                sources.append(os.path.join(dirpath, name))
     checked = 0
     missing = []
+    sources = []
+    readme = os.path.join(root, "README.md")
+    if os.path.isfile(readme):
+        sources.append(readme)
+    else:
+        checked += 1
+        missing.append(("README.md", 0, "README.md (missing)"))
+    site_dir = os.path.join(root, "site")
+    if os.path.isdir(site_dir):
+        for dirpath, _dirnames, filenames in os.walk(site_dir):
+            for name in sorted(filenames):
+                if name.lower().endswith((".html", ".htm", ".md")):
+                    sources.append(os.path.join(dirpath, name))
+    else:
+        checked += 1
+        missing.append(("site", 0, "site/ (missing)"))
     for source in sorted(sources):
         relpath = os.path.relpath(source, root)
-        for lineno, target in links_in_file(source, relpath):
+        try:
+            links = links_in_file(source, relpath)
+        except (OSError, UnicodeDecodeError):
+            checked += 1
+            missing.append((relpath, 0, "file cannot be read as UTF-8"))
+            continue
+        for lineno, target in links:
+            target = target.strip()
             if not is_checked_target(target):
                 continue
             checked += 1

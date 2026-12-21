@@ -292,6 +292,102 @@ class TestWithinShardMidrankPool(unittest.TestCase):
             within_shard_midrank_pool([[(0, float("inf")), (1, 1.0)]])
         with self.assertRaises(ValueError):
             within_shard_midrank_pool([[(0, 1.0), (0, 2.0)]])
+        # Ids and scores are not converted from other types.
+        for bad in (
+            [[(True, 1.0), (2, 2.0)]],
+            [[(1.5, 1.0)]],
+            [[("a", 1.0)]],
+            [[(1, "2.5"), (2, 1.0)]],
+            [[(1, True), (2, 0.0)]],
+            [[(1, None)]],
+            [[(1, 10**400)]],
+            [[(1, 1.0, 9)]],
+            ["ab"],
+            [{1: 2.0}],
+            None,
+        ):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    within_shard_midrank_pool(bad)
+        # NumPy integers and floats still pool as plain values.
+        pooled = within_shard_midrank_pool(
+            [[(np.int64(0), np.float64(1.0)), (1, 2)]]
+        )
+        self.assertEqual(pooled, {0: 0.25, 1: 0.75})
+
+
+class TestSwarmArenaBoundary(unittest.TestCase):
+    """Arena dimensions are checked before shared memory is touched."""
+
+    def test_arena_size_requires_positive_uint32_dimensions(self) -> None:
+        self.assertEqual(compute_swarm_arena_size(64, 32), 262688)
+        self.assertEqual(
+            compute_swarm_arena_size(np.int64(4), np.int32(2)), 128
+        )
+        for n_cells, dim in (
+            (0, 32),
+            (64, 0),
+            (-1, 32),
+            (64, -1),
+            (True, 32),
+            (64.0, 32),
+            ("64", 32),
+            (None, 32),
+            (2**32, 32),
+            (64, 2**32),
+        ):
+            with self.subTest(n_cells=n_cells, dim=dim):
+                with self.assertRaises(ValueError):
+                    compute_swarm_arena_size(n_cells, dim)
+
+    def test_create_rejects_bad_dimensions_without_a_segment(self) -> None:
+        for kwargs in (
+            {"n_cells": 0, "dim": 2, "n_niches": 1},
+            {"n_cells": 4, "dim": 0, "n_niches": 1},
+            {"n_cells": 4, "dim": 2, "n_niches": 0},
+            {"n_cells": 4, "dim": 2, "n_niches": -1},
+            {"n_cells": 4, "dim": 2, "n_niches": 2**32 + 5},
+            {"n_cells": 4.0, "dim": 2, "n_niches": 1},
+            {"n_cells": 4, "dim": 2, "n_niches": "x"},
+            {"n_cells": 4, "dim": 2, "n_niches": 1, "create": "false"},
+        ):
+            name = f"weft_t_{uuid.uuid4().hex[:14]}"
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    StratifiedSwarmArena(name=name, **kwargs)
+                # Nothing was created under that name.
+                with self.assertRaises(FileNotFoundError):
+                    StratifiedSwarmArena(name=name, create=False)
+
+    def test_attach_rejects_a_header_the_buffer_cannot_hold(self) -> None:
+        name = f"weft_t_{uuid.uuid4().hex[:14]}"
+        try:
+            arena = StratifiedSwarmArena(
+                name=name, n_cells=4, dim=2, n_niches=3, create=True
+            )
+        except PermissionError as exc:
+            self.skipTest(f"POSIX shm_open blocked by sandbox: {exc}")
+        try:
+            self.assertEqual(arena.header_view.n_niches, 3)
+            with self.assertRaises(ValueError):
+                arena.close(unlink="false")
+            arena.header_view.colony_size = 1000000
+            with self.assertRaises(ValueError):
+                StratifiedSwarmArena(name=name, create=False)
+            arena.header_view.colony_size = 0
+            with self.assertRaises(ValueError):
+                StratifiedSwarmArena(name=name, create=False)
+            arena.header_view.colony_size = 4
+            consumer = StratifiedSwarmArena(name=name, create=False)
+            try:
+                self.assertEqual(
+                    (consumer.n_cells, consumer.dim, consumer.n_niches),
+                    (4, 2, 3),
+                )
+            finally:
+                consumer.close(unlink=False)
+        finally:
+            arena.close(unlink=True)
 
 
 if __name__ == "__main__":

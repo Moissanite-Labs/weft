@@ -29,6 +29,15 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_check_lanes.py
           python3 scripts/check_lanes.py
+      - name: Every test file is run by a workflow
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_test_coverage.py
+          python3 scripts/check_test_coverage.py
+      - name: Studies and flex-burn tests (stdlib only)
+        run: |
+          python3 -I -O -B -W error studies/expedition-weft-t5-verifier/test_weft_t5_r5.py
+          python3 -m unittest discover -s studies/mesanet-spd-cg-readout-guard -p 'test_*.py'
+          python3 -m unittest discover -s tools/flex_burn_hardened -p 'test_*.py'
       - name: Pages staging allow list
         run: python3 -m unittest discover -s scripts -p test_sync_pages_seed.py
       - name: tools/ (pipe-safe splitter and certificate tamper probe)
@@ -62,13 +71,18 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_vendor.py
           python3 weft/runtime/aywa/site_selftest.py
+      - name: T5 cross-oracle independence gate helpers
+        run: python3 -m unittest discover -s studies/expedition-weft-t5-verifier -p 'test_weft_t5_cross_oracle_audit.py'
       - name: Core and Mac runtime self-tests
         run: |
+          python3 -m unittest discover -s weft/runtime/core -p test_selftest.py
           python3 weft/runtime/core/selftest.py
           python3 weft/runtime/mac/darwin_sysctl.py
           python3 weft/runtime/mac/metal_loom.py
       - name: Mac swarm loom tests
         run: python3 -m unittest discover -s weft/runtime/mac -p 'test_*.py'
+      - name: Paper experiment comparison boundary
+        run: python3 -m unittest discover -s scripts -p test_experiments_compare.py
       - name: Paper 1 experiments reproduce the published numbers
         run: python3 papers/01-models-as-cells/experiments.py --check
       - name: Paper 2 experiments reproduce the published numbers
