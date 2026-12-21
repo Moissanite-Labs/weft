@@ -1,7 +1,9 @@
 # Releasing and archiving on Zenodo
 
-The owner approved Zenodo records for ML Weft on 2026-11-09, effective once the repository is public. This page is the
-checklist. Every step that publishes something is an owner action. Zenodo records cannot be deleted once published,
+The owner approved Zenodo records for ML Weft on 2026-11-09, effective once the repository is public. The
+repository is public. As of 2026-12-21 there is no GitHub release and no DOI in any paper front matter,
+`CITATION.cff`, or `README.md`, so the records are not minted yet. This page is the checklist. Every step
+that publishes something is an owner action. Zenodo records cannot be deleted once published,
 only superseded by new versions, so check each one before pressing Publish.
 
 There are two kinds of record:
@@ -21,11 +23,11 @@ The software record archives the whole repository at the release tag, the same f
 owner decided on 2026-11-08 that the exported widgets in `site/widgets/` stay in their original form; `NOTICE` names
 the Google-hosted modules and fonts they load at runtime, which are not part of the archive. `weft-corpus` is not
 archived: it holds raw session transcripts. To leave a path out of future archives, add it to `.gitattributes` with
-`export-ignore`.
+`export-ignore`. No `.gitattributes` file is tracked yet, so the first exclusion creates it.
 
 ## Steps
 
-1. **Repository is public.** The Zenodo GitHub integration only archives public repositories.
+1. **Repository is public.** Done. The Zenodo GitHub integration only archives public repositories.
 2. **Enable the repository** in Zenodo under *Account → GitHub* (the organisation is already connected). Do this
    before creating the release: Zenodo only sees releases published after the switch is on.
 3. **Tag and release** from `main` on GitHub, for example `v0.1.0`, with short release notes. Zenodo mints the
@@ -41,8 +43,9 @@ archived: it holds raw session transcripts. To leave a path out of future archiv
    Zenodo API, or copy the fields into the upload form. The output is not committed.
 5. **Upload Papers 0, 1 and 2** as *Publication → Preprint* under CC BY 4.0, one record each. Check the preview, then
    publish.
-6. **Record the DOIs in the repository** in a pull request: add `doi:` to each paper's front matter and rebuild with
-   `scripts/build_papers.py` so the pages and the BibTeX show it; add the software DOI badge to `README.md` and
+6. **Record the DOIs in the repository** in a pull request: add `doi:` to each paper's front matter, as a bare DOI such as
+   `10.5281/zenodo.1234567` without the resolver prefix, and rebuild with `scripts/build_papers.py` so the
+   BibTeX on each paper page shows it; add the software DOI badge to `README.md` and
    `doi:` to `CITATION.cff`.
 
 ## Later versions

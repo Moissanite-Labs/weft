@@ -108,6 +108,20 @@ class LoadPaperTest(unittest.TestCase):
             text=paper_text(extra="keywords: [alpha, beta]\n")))
         self.assertEqual(meta["keywords"], ["alpha", "beta"])
 
+    def test_doi_is_optional_checked_and_reaches_the_bibtex(self):
+        meta = bp.load_paper(self.write_paper(
+            text=paper_text(extra='doi: "10.5281/zenodo.1234567"\n')))
+        self.assertEqual(meta["doi"], "10.5281/zenodo.1234567")
+        self.assertIn("doi         = {10.5281/zenodo.1234567},", bp.bibtex(meta))
+        plain = bp.load_paper(self.write_paper("10-test"))
+        self.assertNotIn("doi", bp.bibtex(plain))
+        for doi in ('"https://doi.org/10.5281/zenodo.1234567"', '"10.5281/zenodo. 123"',
+                    '"10.5281"', '""', "1234567", '"10.5281/zenodo.{123}"'):
+            with self.subTest(doi=doi):
+                directory = self.write_paper(text=paper_text(extra=f"doi: {doi}\n"))
+                with self.assertRaises(SystemExit):
+                    bp.load_paper(directory)
+
     def test_front_matter_must_be_a_mapping(self):
         for text in ("---\n\n---\nBody.\n", "---\njust a string\n---\nBody.\n",
                      "---\n- title\n---\nBody.\n"):
