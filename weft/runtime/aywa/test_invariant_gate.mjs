@@ -12,15 +12,15 @@ const vectors = JSON.parse(
 const SPECIAL = { Inf: Infinity, "-Inf": -Infinity, NaN: NaN };
 const decode = (x) => (typeof x === "string" && x in SPECIAL ? SPECIAL[x] : x);
 
-// reject_negative_cost is deferred pending issue #168: the published
-// site/assets/js/invariant-gate.js gate still subtracts a negative cost.
-// reject_zero_cost stays in this run.
+// reject_negative_cost and reject_zero_cost stay in this run: the
+// published site/assets/js/invariant-gate.js gate preserves the input
+// budget unchanged on every rejection, matching Python and C11.
 const BROWSER_DEFERRED = new Set([
   "reject_pre_cast_radius_boundary",
   "accept_huge_scale_weight_move",
   "reject_locked_mask_ulp_tamper",
   "accept_locked_mask_negzero_normalize",
-  "reject_negative_cost",
+  "reject_locked_value_beyond_f32",
 ]);
 
 for (const v of vectors.weight_update_vectors) {
@@ -55,5 +55,26 @@ test("equal sizes do not imply a small move (the pre-repair trap)", () => {
   const base = [1, 0, 0, 1];
   const cand = [-1, 0, 0, -1];
   assert.equal(frobeniusNorm(base), frobeniusNorm(cand));
-  assert.equal(verifyWeightUpdateSafety(base, cand, 0.5, 10, 1).accepted, false);
+  const res = verifyWeightUpdateSafety(base, cand, 0.5, 10, 1);
+  assert.equal(res.accepted, false);
+  assert.equal(res.remainingBudget, 10);
+});
+
+test("rejected proposals leave remainingBudget unchanged across reject paths", () => {
+  const w = [1, 0, 0, 1];
+  const cases = [
+    [w, w, 1.0, 10, -1, "non_positive_budget_or_cost", 10],
+    [w, w, 1.0, 0, -1, "non_positive_budget_or_cost", 0],
+    [w, w, 1.0, -5, -1, "non_positive_budget_or_cost", -5],
+    [w, w, 1.0, 10, 0, "non_positive_budget_or_cost", 10],
+    [w, w, 1.0, 0, 1, "non_positive_budget_or_cost", 0],
+    [w, w, -0.5, 10, 1, "non_positive_budget_or_cost", 10],
+    [w, w, 1.0, 0.5, 1, "insufficient_metabolic_budget", 0.5],
+  ];
+  for (const [base, cand, r, b, c, reason, wantBudget] of cases) {
+    const res = verifyWeightUpdateSafety(base, cand, r, b, c);
+    assert.equal(res.accepted, false);
+    assert.equal(res.reason, reason);
+    assert.equal(res.remainingBudget, wantBudget);
+  }
 });
