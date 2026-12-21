@@ -1,8 +1,9 @@
 # I4: current Plasm shared-memory layout
 
 Status: implemented-layout contract and conformance profile, document version 1.
-Tracks issue #40. Producer: C1 (`weft/runtime/plasm/`). Prospective consumers:
-cells, the daemon, and C3 adapters. This document does not claim those integrations
+Tracks issue #40 (closed 2026-11-08). Ownership rules below follow #51
+(closed 2026-12-15). Producer: C1 (`weft/runtime/plasm/`). Prospective
+consumers: cells, the daemon, and C3 adapters. This document does not claim those integrations
 already exist. I5, not I4, names the IC graph serialization interface.
 
 ## Scope and platform
@@ -25,8 +26,9 @@ There is **no runtime version or magic field**. The `weft_stratified_plasm_v1`
 name prefix is not an in-memory compatibility check. A consumer must agree on
 the profile out of band before attaching; size alone cannot identify a layout.
 
-Segment names are at most 30 bytes with no `/`. macOS caps POSIX shared-memory
-names at 31 bytes including the leading `/` that Python adds; Linux allows 255.
+Segment names are non-empty, at most 30 bytes, with no `/`.
+`check_shm_name()` refuses an empty name, a slash, or a longer name. macOS
+caps POSIX shared-memory names at 31 bytes including the leading `/` that Python adds; Linux allows 255.
 `StratifiedAppleSiliconPlasm` refuses a longer name on every platform, so a name
 that passes on Linux CI also works on Apple Silicon (#68). The cycle's
 per-process default is `weft_plasm_<pid>`.
@@ -67,13 +69,18 @@ No synchronization, atomic snapshot, multi-writer protocol, bounds-enforcing
 sandbox, or version negotiation is implemented by this layout. Consumers must
 coordinate access externally; the conformance test uses sequential writes.
 
-`release_views()` drops the owner's ctypes/NumPy views. Callers must release any
-additional exported views before closing their mapping. `close(unlink=False)`
-closes the owner's mapping without removing its name; the default `close()` and
-context-manager exit also unlink it. Detached tensors can survive the mapping.
-Other attachers must close their own mappings. Creating an arena with an existing
-name currently unlinks that name first; callers must not use creation as a safe
-join or assume it arbitrates ownership.
+`release_views()` drops the ctypes/NumPy views. Callers must release any
+additional exported views before closing their mapping. Only the creating
+process owns the segment. Its default `close()` and context-manager exit
+unlink the name; `close(unlink=False)` leaves the segment for readers.
+An attacher (`create=False`) closes only its own mapping. Its default
+`close()` never unlinks, and `close(unlink=True)` raises `PermissionError`.
+Detached tensors can survive the mapping.
+
+Creating an arena with an existing name raises `FileExistsError`. Creation
+never unlinks or adopts another owner's segment. Use a fresh name, attach
+with `create=False`, or, only after confirming the owner is dead, remove the
+stale segment with `StratifiedAppleSiliconPlasm.force_unlink(name)`.
 
 ## Lineage and alternative layouts
 
@@ -104,8 +111,10 @@ data is static, not generated from `plasm.py` during tests.
 `test_plasm.py` checks native ctypes offsets and sizes, mapped NumPy shape and
 C-order strides, region coverage, both directions of exchange with an independent
 `struct` consumer using a separately attached mapping, and mapping cleanup with
-detached tensor survival. These are local layout/interchange tests, not concurrent
-process or hardware performance evidence.
+detached tensor survival. `test_report_ownership.py` checks the ownership rules
+above: creation over an existing segment fails, an attacher cannot unlink, and
+`force_unlink()` removes a segment the owner left behind. These are local
+layout/interchange tests, not concurrent process or hardware performance evidence.
 
 Run from the repository root with NumPy and PyTorch installed:
 
