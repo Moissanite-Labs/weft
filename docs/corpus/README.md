@@ -3,9 +3,11 @@
 Status: first full pass, 2026-11-07, for Discussion #11 ("Weaving"), PR #12.
 Line numbers refer to `main@f67d9dc`.
 
+**Status note, 2026-12-21 (#462):** PR #12 merged on 2026-11-07. The corpus itself now sits in Moissanite-Labs/weft-corpus, public and archived, as 62 Markdown files under `weft/` there (2,484,265 bytes). In this repository `weft/` is runtime code. This directory is the map, not the corpus. The `corpus_audit` counts below are historical: the audit moved to `scripts/check_corpus.py` in weft-corpus, as `weft/runtime/core/selftest.py` now reports. The ledger row in section 3 is historical too: all three contracts, including TensionGovernor, are extracted in `weft/runtime/ledger/`. The site root is `site/`, not `docs/`. `PROGRAM.md` is now the historical charter at [`../program/charter.md`](../program/charter.md). Transcript counts and provenance notes below describe the November inventory and were not re-derived.
+
 **Planning addendum, 2026-11-08 (#39):** this is a dated inventory, not a current capability report. Use the [variant and lineage register](../program/variants.md) to compare implementations and the [convergence plan](../program/convergence-plan.md) for current evidence and sequencing. Preserve the original transcripts and historical source reports. Repetition can preserve a different assumption, stack or stage of a design; assess that context before choosing, combining or retiring a variant.
 
-This directory maps every Markdown file under `weft/`: what each file is, where it came from, which code it holds, and what it claims. It is the evidence base for the proposed decomposition in [`../program/decomposition.md`](../program/decomposition.md). Read it before scaffolding a codebase or writing a white paper from the corpus.
+This directory maps the corpus Markdown files, now held under `weft/` in Moissanite-Labs/weft-corpus: what each file is, where it came from, which code it holds, and what it claims. It is the evidence base for the proposed decomposition in [`../program/decomposition.md`](../program/decomposition.md). Read it before scaffolding a codebase or writing a white paper from the corpus.
 
 | File | What it holds |
 |---|---|
@@ -15,7 +17,7 @@ This directory maps every Markdown file under `weft/`: what each file is, where 
 
 ## 1. What the corpus is
 
-The corpus is about 2.5 MB of Markdown in 64 files. Almost all of it is **pasted chat transcripts from Google Search "AI Mode" (Gemini)**, not design documents written by the team. Evidence: the "Share / Good response / Bad response… Google may use account and system data" footer, search-result dump turns, and leaked routing tags such as `[candid]` and `[filegen-via-code]`. See `sources/E` §1.1 and `sources/D` §0.
+The corpus is about 2.5 MB of Markdown. At the November inventory it was 64 files; weft-corpus now holds 62 Markdown files under `weft/`, 2,484,265 bytes in total. Almost all of it is **pasted chat transcripts from Google Search "AI Mode" (Gemini)**, not design documents written by the team. Evidence: the "Share / Good response / Bad response… Google may use account and system data" footer, search-result dump turns, and leaked routing tags such as `[candid]` and `[filegen-via-code]`. See `sources/E` §1.1 and `sources/D` §0.
 
 Only three Markdown files are the team's own writing: `weft/MOISSANITE-SYNTHESIS.md`, `weft/WEFT-ARCHITECTURE-LOCK.md` (both dated 2026-11-07), and `weft/browser-sources/README.md`.
 
@@ -54,7 +56,7 @@ Outliers that come from none of the three sources:
 | G: thread1-splicers-genesis | 1 | 4,103 | 15 (9 program versions) | 9 |
 | H: missing-turns-supplement | 1 | 4,656 | 17 (all duplicates) | 11 (all duplicates) |
 
-The fragment counts overlap heavily because the per-turn files duplicate the transcripts. The `corpus_audit` in `weft/runtime/core/selftest.py` counts 365 fenced blocks across 63 files, and 91 of those are Python blocks that parse.
+The fragment counts overlap heavily because the per-turn files duplicate the transcripts. The `corpus_audit` then in `weft/runtime/core/selftest.py` counted 365 fenced blocks across 63 files, 91 of them Python blocks that parse. The audit now lives in weft-corpus as `scripts/check_corpus.py`.
 
 ## 3. Distinct systems after de-duplication
 
@@ -66,11 +68,11 @@ The candidate systems from the eight reports were grouped as follows at the inve
 | 2 | **Mitosis harness**: α/β LoRA speculation, selection, consolidation | the same file; the most complete is splicers v8 `3305-3660` | `weft_plasm.run_plasm_cycle`, `weft/runtime/mac/metal_loom.py` | 1, 3, 6 |
 | 3 | **Safety invariant / Tension Grid gate** (Python prover, Lean, C header) | `weft_invariants.h` `thread1:7429-7511` | `weft_plasm.verify_weight_update_safety` (#2, #7) | 1, 2, 5, 7 |
 | 4 | **Interaction-combinator VM and Weft graph language** (ERA, CON, DUP, VLV, FRC, SUP) | `ProductionWeftLoom` `thread1:6864-7037` (a toy, not Lafont) | `weft/runtime/core/weft_ic_vm.py` (a real Lafont VM with ERA/CON/DUP only) | 3 (VLV budget) |
-| 5 | **Ledger triad**: ProvenanceRegistry, WeftTokenTissue, TensionGovernor | `weft/README.md:42-383` (V1, the most complete) | two of the three contracts in `weft/runtime/ledger/` (**TensionGovernor missing**) | 6, 3 |
+| 5 | **Ledger triad**: ProvenanceRegistry, WeftTokenTissue, TensionGovernor | `weft/README.md:42-383` (V1, the most complete) | all three contracts in `weft/runtime/ledger/` (TensionGovernor was missing at the inventory; extracted since, #20) | 6, 3 |
 | 6 | **Ledger gateway**: deploy, report, monitor (web3.py) | `deploy_loom.py` `thread1:1004-1322`, `monitor_excision.py` `6062-6163` | none | 5 |
 | 7 | **Watermark and royalty valve** (trigger/response) | inside #1/#2 variants | seed only (`weft_plasm.py:190`) | 2, 5 |
 | 8 | **Host telemetry** (Darwin sysctl/Mach, org harvester) and the **SYM-2P codec** | `darwin_parser.py` `thread1:1808-1958`; harvester `thread2` Turn 40 | `weft/runtime/mac/darwin_sysctl.py`, `weft/runtime/aywa/{weft_daemon,github_harvester,sym2p_codec}.py` | 9 |
-| 9 | **Aywa**: WebGPU organism site, workers, mixer, GPU text, widgets | Turn 41 `SovereignSystemCore` `thread2:4585-4989` | `docs/` Pages seed, `weft/runtime/aywa/index.html`, `weft/browser-sources/widgets/` | 8 |
+| 9 | **Aywa**: WebGPU organism site, workers, mixer, GPU text, widgets | Turn 41 `SovereignSystemCore` `thread2:4585-4989` | `site/` (the `docs/` Pages seed at the inventory), `weft/runtime/aywa/index.html`, widgets in `site/widgets/` and in weft-corpus under `weft/browser-sources/widgets/` | 8 |
 | 10 | **Mesh**: exo-mitosis transport, handshake, beacon, fd-passing tool membrane | splicers v8/v9; `README` §17/§21 | none | 2, 5 |
 | 11 | **Git write-back with OAuth device flow** (stigmergy) | `discovery.md`, `core.md` | none (deferred) | 9 |
 | 12 | **Behavioural classifier** ("Laya System 1", ONNX in-tab) | `alive.md`, `craft.md` | none | 9 |
