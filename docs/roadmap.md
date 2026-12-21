@@ -3,6 +3,8 @@
 Date: 2026-11-08
 Scope: Natural progression of ML Weft from symbolic protocols and the Apple Silicon cellular prototype to custom silicon (`Terrafab`) and the societal/civilizational weave.
 
+Status note, 2026-12-21: this roadmap is dated 2026-11-08. Paths were checked against weft, weft-corpus, and weft-eido mains on that date (#466). No `.asm`, `.metal`, or `.lean` file is tracked in weft, so the unikernel, Metal kernel, and Lean milestones are unbuilt. Corpus documents named below live in weft-corpus under `weft/`. Stage III-B has no handshake code and stays gated on #25.
+
 ## 1. Overview of the Four Horizons
 
 ML Weft is structured as a cumulative four-horizon progression. Each horizon preserves the interfaces of the preceding horizon while lowering its execution substrate closer to physical law and expanding its coordination radius from a single chip to a civilizational network:
@@ -51,14 +53,14 @@ Horizon I proves the Syntactic Weft architecture on commodity Apple Silicon (`M1
 
 Horizon II removes the general-purpose operating system and Von Neumann instruction-fetch bottleneck across three hardware stages:
 
-1. **Stage II-A: Bare-Metal Unikernel & Attention-Driven Interrupts (`README.md` §16, `mac.md`, `exo-os`)**:
+1. **Stage II-A: Bare-Metal Unikernel & Attention-Driven Interrupts (unbuilt; `weft-corpus:weft/mac.md`, `exo-os`)**:
    - **x86_64 Direct Long-Mode Boot (`boot.asm`)**: Bypasses legacy kernel layers, enables Physical Address Extension (PAE) and 64-bit Long Mode, and identity-maps the Stratified Memory Arena directly onto 2MB physical RAM pages at `0x10000000`.
    - **Attention-Driven APIC Scheduler (`interrupts.asm`)**: Binds hardware timer interrupts (`apic_timer_interrupt_vector`) directly to tensor attention urgency rather than fixed round-robin OS quanta.
-   - **ARM64 EL1 Cache & TLB Coherency (`mac.md`)**: Deterministic L1/L2 cache line invalidation and translation lookaside buffer (TLB) synchronization during mitotic weight swaps.
-2. **Stage II-B: Hardware-Etched Invariant Comparators (`terrafab-calc.md`, `weft_invariants.h`)**:
+   - **ARM64 EL1 Cache & TLB Coherency (`weft-corpus:weft/mac.md`)**: Deterministic L1/L2 cache line invalidation and translation lookaside buffer (TLB) synchronization during mitotic weight swaps.
+2. **Stage II-B: Hardware-Etched Invariant Comparators (`weft-corpus:weft/terrafab-calc.md`, `weft_invariants.h`)**:
    - Lowers `weft_invariants.h` into synthesizable SystemVerilog / RTL for FPGA and ASIC memory controllers.
    - Places a hardware Frobenius accumulator and metabolic budget register inline on the memory bus so any weight page commit violating `||W_cand - W_base||_F <= R_invariant` is aborted in hardware before modifying baseline SRAM/DRAM.
-3. **Stage II-C: Terrafab / Terraweft Wafer-Scale & Photonic Compute Fabrics (`terrafab.md`, `terraweft.md`, `whoa.md`, `ult.md`, `exofab`)**:
+3. **Stage II-C: Terrafab / Terraweft Wafer-Scale & Photonic Compute Fabrics (`weft-corpus:weft/terrafab.md`, `weft-corpus:weft/terraweft.md`, `weft-corpus:weft/whoa.md`, `weft-corpus:weft/ult.md`, `exofab`)**:
    - **Silicon Interaction Combinator Tiles**: Maps Lafont combinator nodes (`ERA`, `CON`, `DUP`) directly onto physical 2D/3D-stacked spatial tile arrays where graph reduction occurs by local wire routing and crossbar switching rather than global memory fetches.
    - **Photonic Interconnect & Landauer Thermodynamics**: Uses optical waveguides for low-dissipation non-local commutation steps and reversible logic stages, pushing energy per reduction step toward the Landauer thermodynamic bound (`k_B T ln 2`).
 
@@ -70,7 +72,7 @@ Horizon III scales the Weft from individual silicon organisms to a self-governin
    - **`ProvenanceRegistry.sol`**: Registers foundational weight genotypes (`registerGenotype`) and cross-spliced child lineages (`recordCrossSplicing`) in a cycle-free, 12-hop bounded DAG (`MAX_LINEAGE_DEPTH = 12`), guaranteeing that root creator attribution (`getCreator`, `verifyAttribution`) cannot be stripped by downstream fine-tuning or splicing.
    - **`WeftTokenTissue.sol`**: Implements the **85/15 Metabolic Excision Valve** (`executeExcisionValve`). Every commercial or high-load capability invocation routes **85%** (`8500` bps) to the verified lineage creators and burns **15%** (`1500` bps) to maintain deflationary supply homeostasis.
    - **`TensionGovernor.sol`**: Monitors systemic tension (`MAX_SAFE_TENSION = 85`, corresponding to `85.0%` tension bound). When a node breaches safety invariants, `reportTensionFracture` logs an immutable dispute and `adjudicateTensionDispute` (with `enforceIndependentAdjudicator = true` so reporters cannot self-award slashes) transfers `CRITICAL_FRACTION_PENALTY` from the offending swarm to the injured creator.
-2. **Stage III-B: Authenticated Peer Mesh & Consented Federation (`C8`, Issue #25)**:
-   - Implements the 124-byte (`4s32s64s24s`) `WEFT` magic-header peer handshake over authenticated, human-consented transport channels (`localhost` default, explicit operator approval required for any cross-host weight delta transfer).
-3. **Stage III-C: Civilizational Coordination & Anti-Oligarchic Homeostasis (`govern.md`, `ethos.md`, `whitepaper.md`)**:
+2. **Stage III-B: Authenticated Peer Mesh & Consented Federation (proposed `C8`, gated on Issue #25)**:
+   - No mesh or handshake code is tracked. #25 asks three questions to settle before any mesh code and proposes treating autonomous migration as a non-goal until they are answered. The 124-byte (`4s32s64s24s`) `WEFT` magic-header peer handshake is a design sketch in this roadmap, not an implementation. Any future transport needs authentication, human consent, and explicit operator approval for a cross-host weight delta transfer.
+3. **Stage III-C: Civilizational Coordination & Anti-Oligarchic Homeostasis (`weft-corpus:weft/govern.md`, `weft-corpus:weft/ethos.md`, `weft-corpus:weft/whitepaper.md`)**:
    - Couples network-wide Gini concentration telemetry (`gini_index`) and epistemic verification (`alkindus` / `averroes`) to governance weight decay and quadratic resource allocation, ensuring that neither compute monopolies nor rogue agent loops can capture the civilizational weave.
