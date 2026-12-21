@@ -11,6 +11,8 @@ This register is cross-source and de-duplicated. Every entry gives a location, t
 
 Under PROGRAM.md, contradictions stay open here until evidence resolves them. When an entry is actionable, its issue number is given.
 
+**Status note, 2026-12-21 (#462):** this register records the 2026-11-07 inventory for PR #12, which merged that day. Issues #13 to #24, cited by rows R1 to R15, all closed on 2026-11-07. Only #25 and #27 from that set stay open, so most section 1 rows describe fixed states, not current ones. Paths moved since: the site root is `site/` (not `docs/`), widgets are `site/widgets/`, telemetry data is `weft/runtime/aywa/web/data/`, and CI runs on pull requests from `.github/workflows/ci.yml`; `pages-seed-deploy.yml` no longer exists. All three ledger contracts are extracted, including TensionGovernor (R10, L1 to L4). The harvester delegates to `weft/runtime/telemetry/harvester.py`, marks offline data as a fixture, and the committed telemetry JSON holds no suspended-account field (R4, R5). The mixer now uses `atan2` (R11). `PROGRAM.md` is the historical charter at [`../program/charter.md`](../program/charter.md). Corpus file locations such as `xtra.md` and `thread1` now resolve in Moissanite-Labs/weft-corpus under `weft/`. Entries below stay as written at the inventory.
+
 ## 1. Repository code (already extracted)
 
 | ID | Location | Claim / finding | Evidence | Falsified by | Status | Issue |
