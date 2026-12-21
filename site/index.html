@@ -120,9 +120,9 @@
             <h3>Bounds you can check</h3>
             <p>
               An update is committed only if it stays within a fixed distance of a saved baseline and fits its
-              resource budget. The same rule is written in Python, C11 and JavaScript. Python and the browser port
-              read one JSON conformance file; the C11 header is checked against hand-written copies of most of
-              those cases (Python all 12 vectors, JavaScript the 6 weight-update vectors).
+              resource budget. The same rule is written in Python, C11 and JavaScript, and all three read one
+              JSON conformance file with 38 vectors. Python and C11 run all 38. The browser port runs 18 of
+              the 24 weight-update vectors.
             </p>
             <span class="path">weft/runtime/invariants</span>
           </article>
@@ -163,8 +163,9 @@
             <p class="source">
               Source: <a href="https://github.com/Moissanite-Labs/weft/blob/main/site/assets/js/invariant-gate.js"><code>invariant-gate.js</code></a>,
               a port of <a href="https://github.com/Moissanite-Labs/weft/blob/main/weft/runtime/invariants/invariants.py"><code>invariants.py</code></a>
-              that is checked against the six weight-update vectors from the same
-              <code>vectors.json</code> file Python runs in CI—not the full twelve-case corpus.
+              that is checked against the weight-update vectors in the same
+              <code>vectors.json</code> file Python runs in CI. The <a href="#status">status table</a>
+              below gives the current counts.
             </p>
           </div>
           <div class="panel" aria-live="polite">
@@ -293,7 +294,7 @@
             </tr>
             <tr>
               <td><span class="name">C2 · Invariants</span><span class="path">weft/runtime/invariants</span></td>
-              <td>The safety gate above, in Python, C11 and JavaScript: Python all 12 shared vectors; JavaScript the 6 weight-update vectors; C11 hand-coded copies of most cases.</td>
+              <td>The safety gate above, in Python, C11 and JavaScript, all reading one JSON conformance file: 38 vectors in total. Python and C11 run all 38; the browser port runs 18 of the 24 weight-update vectors.</td>
               <td><span class="pill run">runs · tested</span></td>
             </tr>
             <tr>
@@ -458,7 +459,7 @@
           <pre id="startCode"><code>git clone https://github.com/Moissanite-Labs/weft
 cd weft
 python3 -m venv .venv &amp;&amp; . .venv/bin/activate
-pip install numpy torch
+pip install -r scripts/requirements-ci.txt
 
 <span class="c"># the safety gate, in Python and C11</span>
 python -m unittest discover -s weft/runtime/invariants -p 'test_*.py'
@@ -481,11 +482,10 @@ node --test weft/runtime/aywa/test_*.mjs</code></pre>
           </p>
         </div>
         <ul class="linklist">
-          <li><a href="https://github.com/Moissanite-Labs/weft/issues/42"><span class="t">One conformance corpus for Python and C<span class="d">Define the gate's semantics once and run it everywhere</span></span><span class="meta">#42</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft/issues/43"><span class="t">Reducer state contracts<span class="d">Make serializer round-trips and failures keep their promises</span></span><span class="meta">#43</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft/issues/44"><span class="t">Compile the contracts locally<span class="d">Run the Solidity against the gateway simulator</span></span><span class="meta">#44</span></a></li>
           <li><a href="https://github.com/Moissanite-Labs/weft/issues/45"><span class="t">Label telemetry honestly<span class="d">Measured, derived, fixture or unavailable</span></span><span class="meta">#45</span></a></li>
-          <li><a href="https://github.com/Moissanite-Labs/weft/issues/51"><span class="t">Reproducible Plasm reports<span class="d">Experiment reports anyone can rerun</span></span><span class="meta">#51</span></a></li>
+          <li><a href="https://github.com/Moissanite-Labs/weft/issues/52"><span class="t">Valid IC nets and peer ports<span class="d">Specify the shapes before compiler or parallel-reducer work</span></span><span class="meta">#52</span></a></li>
         </ul>
       </div>
     </section>
