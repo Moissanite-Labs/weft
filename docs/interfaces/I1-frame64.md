@@ -29,8 +29,10 @@ in little-endian byte order (`struct.Struct("<16f")`). Every slot must be finite
 Only slot 2's range is enforced by the encoder. The other domains in the
 table are descriptive: `encode_frame_64b_bytes` checks that every slot is
 finite in binary32, and no other slot range. Producers keep the other slots
-inside their domains. The served shader clamps slots 1, 3, 4, 5, 6, and 7
-to `[0.0, 1.0]`.
+inside their domains. The served shader clamps slots 1, 3, 4, 5, and 7
+to `[0.0, 1.0]`. Slot 6 (`user_hue`) is read unclamped and passed to
+`hsl()`, which wraps it with `fract(h)`, so a producer value of 2.0
+renders as hue 0.0.
 
 ## Why slot 2 is a relative clock, never Unix wall-clock time (#78)
 
