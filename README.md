@@ -29,8 +29,9 @@ metabolic budget; Jacobian null-space projection is the direction in
 [#149](https://github.com/Moissanite-Labs/weft/issues/149).
 
 The first toy transfer run, E11 in [#150](https://github.com/Moissanite-Labs/weft/pull/150), was judged confounded on
-independent review: the recipient had already solved task 2 before transfer. A matched-transfer rerun is preregistered in
-[weft-loom](https://github.com/Moissanite-Labs/weft-loom).
+independent review: the recipient had already solved task 2 before transfer. A matched-transfer rerun is proposed in
+[weft-loom](https://github.com/Moissanite-Labs/weft-loom/blob/main/experiments/astra-family-teachers-2026-11-12/E11-PROPOSAL.md).
+It is not registered and has not run.
 
 This repository holds the software we use to run those falsifiers, alongside three structural commitments:
 
