@@ -1,6 +1,10 @@
 # Work log and decision record
 
-This record preserves useful conclusions, evidence, alternatives, actions and results from the complete-corpus task. Source notes and files preserve the underlying material. It is an operational record, not a transcript of private deliberation. [Resume](resume.md) identifies the next steps.
+This record preserves useful conclusions, evidence, alternatives, actions and results from the complete-corpus task. Source notes and files preserve the underlying material. It is an operational record, not a transcript of private deliberation. [Resume](resume.md) identifies the next steps as of 2026-11-08; its list still names #42 and #51, which have since closed, so check the live issue list before acting on it.
+
+## Status note, 2026-12-21
+
+The record below is the 2026-11-08 tranche and stays as written. Current state differs in five places. PR46, PR47, PR48, PR53, PR54, and PR55 all merged on 2026-11-08; none is a draft now. Issues #49 and #50 closed on 2026-11-08, #42 closed on 2026-11-11, and #51 closed on 2026-12-15; #43, #44, #45, and #52 remain open. The Mac baseline arrived: [use-now.md](use-now.md) records the 2026-11-10 run on an Apple M1 Max, so the pending-request lines below are superseded. All three repositories now read public, weft-corpus is archived, and weft-eido reports GitHub Pages enabled, so the private-monorepo decision and the no-visibility-change line describe the November tranche, not the current state. `scripts/corpus_audit.py` is no longer in this repository; `resume.md` runs it from the weft-loom checkout. Main now holds 303 files and 7,462,357 bytes against the 183-file scope recorded below.
 
 ## 2026-11-08 — Baseline and authority
 
@@ -40,7 +44,7 @@ The reading ledger validator checks file coverage, hashes, evidence ranges, dire
 
 ## Limits and pending evidence
 
-Full source reading is static analysis, not execution of every embedded program or proof of every claim. Several ideas require primary literature/artifact verification. Hardware, browser and ML claims need exact environment/results; Linux tests do not prove M1/MPS/Chrome performance. Real model execution, FPGA, foundry, network migration, new licenses and social adoption are not completed here. The existing request for sanitized Mac baseline results remains pending.
+Full source reading is static analysis, not execution of every embedded program or proof of every claim. Several ideas require primary literature/artifact verification. Hardware, browser and ML claims need exact environment/results; Linux tests do not prove M1/MPS/Chrome performance. Real model execution, FPGA, foundry, network migration, new licenses and social adoption are not completed here. The request for sanitized Mac baseline results was answered on 2026-11-10; see the status note at the top.
 
 No live deployment, merge, repository visibility/name change, new organization, token transaction or cross-repository migration is performed by this tranche. Repository PRs make work reviewable without altering those decisions.
 
@@ -48,7 +52,7 @@ No live deployment, merge, repository visibility/name change, new organization, 
 
 - Program/tooling review found a real validator schema hole: invalid JSON types could pass or crash. Added strict field/record/wrapper validation and two corruption regressions; seven tests and183-file validation pass. Independent reviewer additionally ran156 malformed-field probes without exceptions.
 - Architecture review added native focal-state→Chrome transport, whole-runtime journal, persistent retrieval/dialectic and receptor adapters, FRC/SUP graph extensions, separate NCCL/haptic/host/NVMe gates, industrial feedback separate from chip fabrication, own-substrate simulation, and durable reorg-aware ledger observation. Experiment source links/hash and direct OS anchors corrected; both reviewers accept the revised proposal within their documented scopes.
-- PR53: https://github.com/Moissanite-Labs/weft/pull/53 (widget identities, ad9eb1a). PR54: https://github.com/Moissanite-Labs/weft/pull/54 (partial43, a9b798b). Both drafts; local independent reviews accept.
+- PR53: https://github.com/Moissanite-Labs/weft/pull/53 (widget identities, ad9eb1a). PR54: https://github.com/Moissanite-Labs/weft/pull/54 (partial43, a9b798b). Both merged on 2026-11-08; local independent reviews accepted before merge.
 - Independent C3 review retained a reproducible script with3024 differential/state cases and500 independent wire fixtures; original review results passed. The saved script is syntax-checked and its reconstruction status is explicit.
 - Pushed annotated tag `audit/source-2026-11-08-a721b12`; remote peeled target is exactly`a721b12579caba4e04dc31b16731cc2657079207`. Preserve it through later squash/rebase/branch cleanup.
 
