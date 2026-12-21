@@ -32,7 +32,7 @@ const READ_WPS = 10; // lenient: ~600 words a minute counts as having read a blo
 const BLOCKS = "main :is(p, li)";
 // Never read or rippled: the navy heroes, code, math, figures, tables, forms, demos and navigation.
 const NOT_TEXT = ".hero, .paper-hero, pre, code, button, label, form, .demo, figure, table, nav, aside, .crumbs";
-const NAV = ".site-header .nav a, .site-header .icon-btn, .btn, .card h3 a, .paper-toc a, .site-footer a";
+const NAV = ".site-header .nav a, .site-header .icon-btn, .btn, .card h2 a, .card h3 a, .paper-toc a, .site-footer a";
 let started = false, held = false;
 
 // Stop the module from starting itself, so a page can start it with options.
