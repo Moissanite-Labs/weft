@@ -6,18 +6,46 @@
 [extend]
 useDefault = true
 
-# Commit a18e0ff2 ("Adding recompiled weft corpus") imported design docs
-# that carry test vectors: a repeating placeholder private key
-# (MOCK_PRIVATE_KEY), a fixed example token address, and two test
-# passphrases. They are fixtures, not credentials, and they produce all 28
-# history findings. The allowlist is scoped to that one commit, so the same
-# strings added anywhere else are still reported, and the values themselves
-# are not repeated here.
-# grk-proof triaged all 11 hits as false positives (10 file SHA-256 digests plus 1 prompt_cache_key fixture id).
+# The allowlists below cover 39 history findings in three commits, all
+# triaged as false positives. Counts checked 2026-12-22 with the pinned
+# gitleaks 8.28.0: with no allowlist the scan reports 39 findings, and
+# with these three entries it reports none. Each entry is scoped to one
+# commit, so the same strings added in a new commit are still reported.
+# The values themselves are not repeated here.
+#
+# Do not add paths to these entries to narrow them. In gitleaks 8.28.0 a
+# commit match or a path match allows a finding, so a paths list would
+# also allow the named files in every other commit. Checked 2026-12-22:
+# the three commits plus a path that does not exist still passed, and
+# the 14 finding files as paths with no commits also passed.
+
+# Commit a18e0ff2 (2026-11-07, "Adding recompiled weft corpus") imported
+# design docs that carry test vectors: a repeating placeholder private
+# key (MOCK_PRIVATE_KEY), a fixed example token address, and two test
+# passphrases. They are fixtures, not credentials. 28 findings, all
+# generic-api-key, in 7 files under weft/.
 [[allowlists]]
-description = "Corpus import test vectors (a18e0ff2), not real secrets."
+description = "Corpus import test vectors (a18e0ff2, 28 findings), not real secrets."
 commits = [
     "a18e0ff2a583366709e7bc507b780ee914cb233c",
+]
+
+# Commit 09d1e3ca (2026-11-13, verified graft experiment registration).
+# grk-proof triaged its hits as false positives: file SHA-256 digests
+# plus a prompt_cache_key fixture id. 7 findings (5 generic-api-key,
+# 2 confluent-secret-key) in 5 files under
+# docs/program/experiments/verified-graft-2026-11-13/.
+[[allowlists]]
+description = "Verified graft experiment digests and fixture id (09d1e3ca, 7 findings), not real secrets."
+commits = [
     "09d1e3cadba1d3b2bad480a3f96dd075e9300a67",
+]
+
+# Commit f2a72fdc (2026-11-13, stem-cell experiment registration).
+# Same triage as above. 4 findings, all generic-api-key, in 2 files
+# under docs/program/experiments/stem-cell-2026-11-13/.
+[[allowlists]]
+description = "Stem-cell experiment digests (f2a72fdc, 4 findings), not real secrets."
+commits = [
     "f2a72fdc0fa8b859df6ccc98e41d0420e86cddbf",
 ]
