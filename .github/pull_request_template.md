@@ -9,6 +9,8 @@
 <!-- Which tests cover this? For a claim or doc change, link the code path or run that supports it. -->
 
 - [ ] Tests added or updated, and they fail without this change
+- [ ] CI is green on the exact head, or the pending jobs are named above
+- [ ] One change in this pull request; unrelated files are split out
 - [ ] `git status --porcelain` is empty after running the tests
 - [ ] Docs, README and site status updated if a capability or claim changed
 - [ ] Every commit is signed off (`git commit -s`)
