@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # Inventory H: `weft/browser-sources/missing-turns-supplement.md`
 
 Scope: `/home/user/weft/weft/browser-sources/missing-turns-supplement.md` (4656 lines, read in full), with `/home/user/weft/weft/browser-sources/README.md` (36 lines) for context. Line numbers below refer to the supplement unless another file is named.

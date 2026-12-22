@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # Inventory B-top1: README.md, almalga.md, launch.md, imprint.md, terrafab.md, terrafab-calc.md, terraweft.md, MOISSANITE-SYNTHESIS.md, WEFT-ARCHITECTURE-LOCK.md
 
 All paths are relative to `/home/user/weft/weft/`. Every line of all 9 files was read (4,300 lines in total). The extracted code I compared against: `runtime/ledger/*.sol`, `runtime/core/weft_plasm.py`, `runtime/mac/{darwin_sysctl.py,metal_loom.py}`, `runtime/aywa/github_harvester.py`, `runtime/core/weft_ic_vm.py`.

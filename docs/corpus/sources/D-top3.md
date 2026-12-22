@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # Inventory D-top3: ainterface, pcoom, prove, ult, langdoc, more, mugetsu, provocol, perception, ethos, manifest, spread, penult, process, whoa, wrap
 
 Scope: 16 files under /home/user/weft/weft/ (2,215 lines, ~142 KB). Every line read.
