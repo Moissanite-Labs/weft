@@ -140,6 +140,8 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Initial resource bound:** current small matrix dimensions first, 2 candidates/generation, at most 100 generations per condition, five fixed seeds and 1 GiB explicit tensor/arena allocation; cap a condition at 15 minutes. A real-model adapter follow-up gets a separate 8 GiB/30-minute pilot budget and new task/retention evidence. **Prerequisites:** the I4 contract ([I4-shared-memory.md](../interfaces/I4-shared-memory.md), from closed issue #40 and merged pull request #47), the I3 numeric semantics ([I3-invariant-gate.md](../interfaces/I3-invariant-gate.md), from closed issue #42), truthful committed-state reporting, deterministic RNG, ownership/epoch/readiness and teardown tests.
 
+**Prior work:** [Quant pull request #181](https://github.com/Moissanite-Labs/quant/pull/181) (merged 2026-12-14) is a prior one-shot calibration experiment, not an E07 run and not a deployed sleep cycle. Its best one-shot arm scored 41/80 against 37/80 Pass@4 (paired p=0.2891) and neither candidate arm was promoted, so it missed the release gates stated there. E07 keeps its own evidence bar: task switch, earlier-task return, and restart replay.
+
 **Retain/output:** candidate and accepted weights/deltas, complete input/configuration, scores, state transitions, rejection causes and replay record under `experiments/E07/<run-id>/` in weft-loom, per the recording contract above; a benchmarked adaptation harness plus a theory note separating numerical invariants from semantic safety.
 
 ## E08 — Can a living user's chosen preferences be predicted with useful abstention?
