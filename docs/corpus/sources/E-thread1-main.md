@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # Inventory E: `weft/browser-sources/thread1-weft-main-84ADC9.md`
 
 Scope: one file, 8257 lines, read in full (lines 1–8257). Context file: `weft/browser-sources/README.md` (the file is the "main Syntactic Weft thread from `almalga.md` through `whitepaper.md`", Desktop 8 tab 84ADC9, 72 turns, Turns 0–71).

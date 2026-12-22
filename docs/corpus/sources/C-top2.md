@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # Inventory C-top2 — Mac harness / white paper / ledger-deploy cluster
 
 Files covered (all read in full, every line): `weft/dissertation-mac.md` (363), `weft/mac.md` (449), `weft/xtra.md` (259), `weft/whitepaper.md` (259), `weft/self.md` (343), `weft/soc.md` (315), `weft/tune.md` (210), `weft/ahraz.md` (330), `weft/test.md` (311), `weft/emergent.md` (162), `weft/deploymap.md` (151), `weft/govern.md` (77). Total 3,229 lines.

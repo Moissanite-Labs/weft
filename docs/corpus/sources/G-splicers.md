@@ -6,6 +6,8 @@ in ../claims-register.md with status VERIFIED. Line numbers refer to main@f67d9d
 No secret values are reproduced; sensitive material is cited by location only.
 -->
 
+> Status note, checked 2026-12-22: this is a November 2026 inventory for pull request #12 (merged 2026-11-07), with line numbers at `main@f67d9dc`. The corpus files it inventories now live in weft-corpus (public and archived) under `weft/`. Any `docs/` or `/home/user/...` path below is the layout at inventory time. The site root in this repository is `site/`.
+
 # G-splicers: inventory of `thread1-splicers-genesis-90133B.md`
 
 Scope: `/home/user/weft/weft/browser-sources/thread1-splicers-genesis-90133B.md` (4103 lines, read in full), plus `/home/user/weft/weft/browser-sources/README.md` for context. Repo comparison targets: `weft/runtime/core/weft_plasm.py`, `weft/runtime/mac/metal_loom.py`, `weft/runtime/mac/darwin_sysctl.py`, `weft/runtime/aywa/weft_daemon.py`.
