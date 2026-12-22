@@ -16,7 +16,8 @@ date with you. We are happy to credit you in the advisory.
 
 In scope:
 
-- Code in `weft/runtime/`, `scripts/`, `site/`, `workers/` and `tools/`.
+- Code in `weft/runtime/`, `scripts/`, `site/`, `workers/`, `tools/`, `papers/` (the experiment and reference
+  scripts CI runs) and `.github/scripts/` (the DCO check).
 - The w3ft.org website and its deploy configuration (`wrangler.jsonc`, `.github/workflows/`).
 - The siliconcordat worker and its configuration (`workers/siliconcordat.mjs`,
   `wrangler.siliconcordat.jsonc`). That configuration binds no custom domain yet.

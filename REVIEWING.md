@@ -46,6 +46,8 @@ paper needs a passing check or a cited record in weft-loom.
 ## Merging
 
 The author does not merge their own pull request. That is a stated rule, and no setting enforces it. Protect main
-requires one approving review, approval after the last push, resolved review threads and the `verify`,
-`telemetry-browser`, `dco` and `papers` checks. Stale reviews are dismissed on push. Code owner review is not
-required, so a second maintainer can approve. Pull requests land through the merge queue, which rebases.
+requires one approving review, approval after the last push, resolved review threads, linear history and the
+`verify`, `telemetry-browser`, `dco` and `papers` checks. Stale reviews are dismissed on push. Code owner review
+is not required, so a second maintainer can approve. The ruleset copy in `.github/rulesets/main.json` also names
+a bypass actor (repository role 5, pull request mode); the live ruleset is the setting that counts, and the file
+is a copy. Pull requests land through the merge queue, which rebases.
