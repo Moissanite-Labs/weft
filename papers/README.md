@@ -1,7 +1,9 @@
 # Papers
 
-The ML Weft paper series. Each paper is published on [w3ft.org/papers](https://w3ft.org/papers/) as a web page in
-the site's design and as a PDF typeset for print.
+The ML Weft paper series. Each paper is built into `site/papers/` as a web page in the site's design and as a PDF
+typeset for print, for [w3ft.org/papers](https://w3ft.org/papers/). Deployment runs through
+`.github/workflows/deploy-site.yml` only when the `SITE_DEPLOY_ENABLED` repository variable is `true`, so a paper
+landing on main is not by itself a deployment.
 
 | # | Paper | Source |
 |---|---|---|
@@ -30,11 +32,13 @@ papers/
                             authors, status, commit, abstract, keywords)
   NN-slug/figures/*.svg     figures referenced from the paper
   NN-slug/experiments.py    optional: produces results.json and figures
-  series.yml                upcoming papers shown on the index
-  templates/                site-paper.html, site-index.html, print-paper.html, print.css, fonts
+  series.yml                upcoming papers shown on the index; a number with a published paper is skipped
+  evidence/                 recorded evidence with no paper number; the build ignores it (no paper.md)
+  templates/                site-paper.html, site-index.html, print-paper.html, print.css, fonts.css, fonts/
 ```
 
-Generated output goes to `site/papers/`: an index, one page per paper, figures, the PDFs, and `manifest.json`, which
+Generated output goes to `site/papers/`: an index, one page and one `condensed.json` per paper, figures, the PDFs,
+and `manifest.json`, which
 ties each PDF to the hashes of its sources. The output is committed so the site stays a plain static directory.
 
 ## Building

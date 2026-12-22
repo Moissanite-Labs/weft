@@ -105,7 +105,8 @@ have enabled it.
 Paper sources live in `papers/`, and [`papers/README.md`](papers/README.md) has the rules and build steps. In short:
 label the evidence, pin the commit, produce every number from a script, and say what the paper does not show. Run
 `python3 scripts/build_papers.py` and commit the regenerated `site/papers/`. CI checks that the HTML is current, that
-the PDFs were built from the current sources, and that Paper 1's experiments still reproduce its numbers.
+the PDFs were built from the current sources, that the experiments for Papers 1 and 2 still reproduce their numbers,
+and that each `condensed.json` still matches its paper page.
 
 ## Pull requests
 
