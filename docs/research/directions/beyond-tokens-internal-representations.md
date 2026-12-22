@@ -2,7 +2,9 @@
 
 **Status:** proposed research direction (no in-repo experiments yet)  
 **Date:** 2026-11-18  
-**Evidence marking:** **[fact]** statements are tied to a cited source; everything else is **[interpretation]**.
+**Evidence marking:** in sections 1 to 3 and 5, **[fact]** statements are tied to a cited source and the rest is **[interpretation]**. Sections 4, 6, and 7 are proposals and gates, and carry no fact or interpretation marks.
+
+**Status note, 2026-12-21:** the experiment cards are proposed, unexecuted protocols for #49 (closed 2026-11-08), and they name weft-loom as the proposed record home. Card E09 is not preregistered yet; filing that preregistration is the next action in section 7. The `PREREG-E09.md` and `RESULTS-E09.md` in weft-loom under `experiments/micro-cell-2026-11-12/` use E09 as a run label for a different experiment. The repository pins in section 2 date from 2026-11-18. Current mains at this check: abios `b352baf5`, tokenpage `81c75240`, weft `070fdef5`, nullmodem `53c981f` unchanged. The abios L-18 and tokenpage charter claims in the table still hold at those mains.
 
 ---
 
@@ -28,13 +30,13 @@ because it asks whether tokens can leave the *critical path inside and between m
 
 Weft’s research question is whether adaptive “cells” can change within checkable bounds while agents and interfaces stay honest about what ran ([`Moissanite-Labs/weft@df4f9fa:README.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/README.md)). This direction adds a transport hypothesis: **if specialist cells exchange meaning in a shared latent space, the membrane (C1 shared memory), the gate (C2), and the wire format (abios today; nullmodem tomorrow) must evolve together**—without abandoning auditability at the human edge.
 
-| Piece | Repo (pinned main at authoring time) | What it does today | Role in the tokenless arc |
+| Piece | Repo (pinned main at authoring time, 2026-11-18) | What it did at the pinned commit | Role in the tokenless arc |
 | --- | --- | --- | --- |
 | **Compact agent messages** | [`abios@21154fd:SPEC.md`](https://github.com/Moissanite-Labs/abios/blob/21154fdc2fe925047560134fdedea5d0c073ca25/SPEC.md) | SYM-2P/1.0: one canonical JSON object per line, validated, fail-closed. **L-18 [fact]** explicitly forbids latent, embedding, or KV channels on the normative inter-agent surface. | Horizon 0 **typed text** baseline and audit spine. Anything below text must stay out of band or force a new protocol revision. |
 | **Tokenizer economics** | [`tokenpage@bc105aa:CHARTER.md`](https://github.com/Moissanite-Labs/tokenpage/blob/bc105aa3430d4c5fadec6a07b7fc3d3cad6df1cd/CHARTER.md) | Measures how public vocabs waste tokens on agent traffic; experiments on open-weight models with changed vocabs. | Shrinks tokens while tokens remain; supplies benchmarks and falsifiers for “is vocabulary enough?” |
 | **Below-text exchange** | [`nullmodem@53c981f:CHARTER.md`](https://github.com/Moissanite-Labs/nullmodem/blob/53c981f771babfbf96ae15bf72874cf2f1e836c8/CHARTER.md) | Requires measurable wins over English and abios on local open models; mandates an audit path back to human-readable form. | Primary home for latent/KV experiments; success criteria align with **E09** in Weft. |
 | **Cellular runtime & gates** | [`weft@df4f9fa:weft/runtime/plasm`](https://github.com/Moissanite-Labs/weft/tree/df4f9fa45640d7ee840f4529025a9a556d98684c/weft/runtime/plasm), [`weft@df4f9fa:docs/interfaces/I4-shared-memory.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/interfaces/I4-shared-memory.md) | C1 shared-memory layout and C2 Frobenius gate—tested, not latent transport. | Future host for zero-copy exchange between cells on one machine; must not weaken C2 without evidence. |
-| **Falsifier card** | [`weft@df4f9fa:docs/program/experiment-cards.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/program/experiment-cards.md) (E09) | Preregistered question: when is latent communication better than typed/text? | Experiment records belong in **weft-loom** under `experiments/E09/<run-id>/`; this doc only names the direction. |
+| **Falsifier card** | [`weft@df4f9fa:docs/program/experiment-cards.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/program/experiment-cards.md) (E09) | Proposed card question: when is latent communication better than typed/text? | The cards name **weft-loom** under `experiments/E09/<run-id>/` as the proposed record home; this doc only names the direction. |
 | **Ecosystem map** | [`weft@df4f9fa:docs/mission.md`](https://github.com/Moissanite-Labs/weft/blob/df4f9fa45640d7ee840f4529025a9a556d98684c/docs/mission.md) | Places tokenpage, nullmodem, and abios on Horizon 0–I. | Shows tokenless transport as an extension of Horizon I, not a replacement for checkable messages at the human boundary. |
 
 **[interpretation]** Weft does not implement nullmodem or tokenpage; it defines the invariants and evaluation discipline those repos must satisfy to merge into a single cellular fabric.
@@ -154,7 +156,7 @@ The literature supplies parts; none ties them into a **governed multi-agent cell
 
 ## 4. First experiments (4090-scale)
 
-Records of runs belong in **weft-loom** (`experiments/E09/<run-id>/`), matching the recording contract in the experiment cards. Hardware target: **one NVIDIA RTX 4090-class GPU**, 24 GB VRAM, local loopback only.
+The experiment cards name **weft-loom** (`experiments/E09/<run-id>/`) as the proposed record home in their recording contract. Hardware target: **one NVIDIA RTX 4090-class GPU**, 24 GB VRAM, local loopback only.
 
 The E09 card's initial bound is two small compatible models, 512-dimensional messages, at most 1,000 held-out exchanges, 2 GiB total tensor allocation, and 30 minutes per condition. E-A to E-D as written do not all fit that bound: E-A passes a full last-layer hidden state unless the learned map projects it to 512 dimensions, E-B allows a 7B-class base, and E-C trains on 5,000 pairs and evaluates on 1,000. Each run therefore records its own bound in its preregistration before it starts, and states where it goes past the card bound. The card bound is not silently widened here.
 
@@ -242,7 +244,7 @@ Stages are **gates**, not calendar dates. Each stage names **reuse**, **new buil
 | --- | --- |
 | **Reuse** | nullmodem measurement discipline; DroidSpeak/KVComm recipes; Weft E09 bounds (512-d messages, 2 GiB tensor cap **[fact from card]**). |
 | **Build** | nullmodem reference “latent line” format (versioned, hashed payload, no claim of semantic equivalence without projector ID); optional hook in exo harness (out of tree). |
-| **Gate** | E-A and E-B pass; recorded in weft-loom. |
+| **Gate** | E-A and E-B pass; recorded under the proposed weft-loom home. |
 | **Thesis wrong if** | Latent/KV arms fail accuracy **or** save no resources vs compact text on **all** tasks in the fixture suite. |
 
 ### Stage 3 — Edge decoders and audit (4090 → small cluster)
@@ -290,8 +292,8 @@ Stages are **gates**, not calendar dates. Each stage names **reuse**, **new buil
 | Field | Value |
 | --- | --- |
 | Kind | Research direction (program doc) |
-| Experiments | Not run in this repository |
-| Next action | File the E09 preregistration in weft-loom under `experiments/E09/<run-id>/`, with the run bound stated; open scoped issues for nullmodem wire sketch and tokenpage fixture hash |
+| Experiments | Card E09 not run in this repository and not preregistered yet; the weft-loom E09 run label is a different experiment |
+| Next action | File the card E09 preregistration under the proposed weft-loom home at `experiments/E09/<run-id>/`, with the run bound stated; open scoped issues for nullmodem wire sketch and tokenpage fixture hash |
 
 ---
 

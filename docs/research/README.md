@@ -1,6 +1,6 @@
 # Research directions
 
-Program-level direction documents live here. They propose falsifiable research lines for Moissanite Labs and ML Weft. They are not experiment records (those go in [weft-loom](https://github.com/Moissanite-Labs/weft-loom)).
+Program-level direction documents live here. They propose falsifiable research lines for Moissanite Labs and ML Weft. They are not experiment records. The experiment cards name [weft-loom](https://github.com/Moissanite-Labs/weft-loom) as the proposed record home, and the cards are proposed, unexecuted protocols for #49 (closed 2026-11-08). Status last checked 2026-12-21. The `PREREG-E09.md` and `RESULTS-E09.md` in weft-loom under `experiments/micro-cell-2026-11-12/` use E09 as a run label for a different experiment, not card E09.
 
 | Direction | Status |
 | --- | --- |
