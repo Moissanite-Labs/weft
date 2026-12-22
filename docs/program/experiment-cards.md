@@ -1,6 +1,6 @@
 # Weft experiment cards
 
-Status: proposed, unexecuted protocols for [issue #49](https://github.com/Moissanite-Labs/weft/issues/49), derived from the complete-corpus audit at `a721b12579caba4e04dc31b16731cc2657079207`. These cards make the vision testable without choosing one implementation lineage by age. They complement the [build program](build-program.md), [convergence plan](convergence-plan.md), [variant register](variants.md), [use-now guide](use-now.md), and [reading evidence](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-threads_design.md).
+Status: proposed, unexecuted protocols from [issue #49](https://github.com/Moissanite-Labs/weft/issues/49) (closed 2026-11-08), derived from the complete-corpus audit at `a721b12579caba4e04dc31b16731cc2657079207`. These cards make the vision testable without choosing one implementation lineage by age. They complement the [build program](build-program.md), [convergence plan](convergence-plan.md), [variant register](variants.md), [use-now guide](use-now.md), and [reading evidence](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-threads_design.md).
 
 The owner's target is a reported M1 MacBook with 64 GB unified memory and Chrome. Actual chip, OS build, Chrome and native backend versions remain to be recorded. Linux CPU or software-rendered Chromium results are separate evidence. Resource ceilings below are proposed bounds for initial experiments, not measured requirements, performance promises or assertions that OS/browser quotas already enforce them. Stop or reduce a workload when the host reports memory pressure, the adapter is lost, allocation fails, or responsiveness materially degrades. Log the stop as a result. Do not silently expand a ceiling.
 
@@ -32,7 +32,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 ## E01 — Does procedural rendering improve the useful surface while preserving semantics?
 
-**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 2–3,21–24,37–39; procedural shape/state mapping, repository visualization, noise and glyphs. [Browser audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-browser.md) records current implementation evidence; [PR46](https://github.com/Moissanite-Labs/weft/pull/46) addresses a subset of telemetry refresh behavior.
+**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 2–3, 21–24, 37–39; procedural shape/state mapping, repository visualization, noise and glyphs. [Browser audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-browser.md) records current implementation evidence; [PR #46](https://github.com/Moissanite-Labs/weft/pull/46) (closed 2026-11-08) addressed a subset of telemetry refresh behavior.
 
 **Question and usefulness:** Can the field communicate repository state and support navigation as clearly as a straightforward accessible list while offering the intended mathematical visual expression?
 
@@ -44,9 +44,9 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Initial resource bound:** at most 64 repository fixtures and three specified viewport sizes; one browser tab, a 10-minute steady-state run per condition, and 256 MiB explicitly allocated renderer buffers. Measure total browser/driver memory separately because buffer totals are not host memory. Scale only after this run explains cost.
 
-**Prerequisites:** truthful fixture labels, stable parser/renderer contract, inspectable legend and semantic controls. **Retain/output:** screenshots, task traces, browser logs, timing/memory samples and renderer configuration under `experiments/E01/`; accepted behavior becomes C7/browser tooling and its documented limits.
+**Prerequisites:** truthful fixture labels, stable parser/renderer contract, inspectable legend and semantic controls. **Retain/output:** screenshots, task traces, browser logs, timing/memory samples and renderer configuration under `experiments/E01/<run-id>/` in weft-loom, per the recording contract above; accepted behavior becomes C7/browser tooling and its documented limits.
 
-**Native-viewer follow-up (C7b):** compare a recorded512-float focal-state fixture with the same schema emitted by an actual local C1 run over a compliant loopback transport. Keep it separate from the16-float I1 organization frame. Record run/source IDs, queue bounds, end-to-end age, stale/disconnect/reconnect and backpressure behavior; no direct POSIX-memory access is assumed in Chrome. Source: `ainterface.md:48–125,184–225`.
+**Native-viewer follow-up (C7b):** compare a recorded 512-float focal-state fixture with the same schema emitted by an actual local C1 run over a compliant loopback transport. Keep it separate from the 16-float I1 organization frame. Record run/source IDs, queue bounds, end-to-end age, stale/disconnect/reconnect and backpressure behavior; no direct POSIX-memory access is assumed in Chrome. Source: [ainterface.md](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/ainterface.md) lines 48-125 and 184-225 in weft-corpus.
 
 ## E02 — Does a local decision model beat a cheap heuristic for a bounded presentation task?
 
@@ -62,7 +62,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Initial resource bound:** one model loaded at a time, no default-site integration, at most 1.5 GiB fetched experiment assets after a manifest inspection, a 1 GiB bounded local cache, ten minutes warm inference per condition and a 4 GiB measured-process target. Browser/driver memory accounting is imperfect: record host pressure and stop if the target is exceeded or unavailable accounting prevents bounding the run. These are experiment limits, not claims about Laya's needs. No model download was performed for this card.
 
-**Prerequisites:** pinned checkpoint/runtime/API/license records; explicit model-loading UI; worker lifetime and finite/bounded-output validation; a labeled dataset independent of training/prompt tuning. **Retain/output:** asset manifest, decision fixtures, condition results, error cases and runtime adapter under `experiments/E02/`; advance to model-responsive tooling only on measured benefit.
+**Prerequisites:** pinned checkpoint/runtime/API/license records; explicit model-loading UI; worker lifetime and finite/bounded-output validation; a labeled dataset independent of training/prompt tuning. **Retain/output:** asset manifest, decision fixtures, condition results, error cases and runtime adapter under `experiments/E02/<run-id>/` in weft-loom, per the recording contract above; advance to model-responsive tooling only on measured benefit.
 
 ## E03 — Does an interactive mind palace teach the architecture better?
 
@@ -76,7 +76,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** metaphor produces systematic misconceptions (for example treating GPU pixels as independently trained minds), harms recall, or obscures actual data flow. Revise the mapping rather than dropping the author's wonder/biological vocabulary. Stop motion that interferes with the task.
 
-**Initial resource bound:** no model, at most 8 concept nodes, one local browser tab,20 minutes per study session,128 MiB application-owned assets/buffers; record actual cost. **Prerequisites:** verified component definitions and keyboard/semantic alternatives. **Retain/output:** lesson version, questions/rubric, redacted responses, screenshots and outcome under `experiments/E03/`; resulting learning surface can ship independently of neural adaptation.
+**Initial resource bound:** no model, at most 8 concept nodes, one local browser tab, 20 minutes per study session, 128 MiB application-owned assets/buffers; record actual cost. **Prerequisites:** verified component definitions and keyboard/semantic alternatives. **Retain/output:** lesson version, questions/rubric, redacted responses, screenshots and outcome under `experiments/E03/<run-id>/` in weft-loom, per the recording contract above; resulting learning surface can ship independently of neural adaptation.
 
 ## E04 — Can users compose, exchange and understand aesthetic slices?
 
@@ -90,13 +90,13 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** mixing causes illegible content or unbounded values; importing/exporting changes meaning; user cannot undo; two writers silently lose each other's contribution; another user's preference changes a private selection without agreed semantics. Do not proceed from local import/export to automatic global influence until that choice is explicit.
 
-**Initial resource bound:**16 active slices,256 candidate library entries, at most 1 MiB total imported profile data, no model, one browser tab and local files first. Use a temporary private test branch for an authorized shared-writing experiment; no public write or automatic deployment. **Prerequisites:** strict profile schema, attribution fields, immutable version IDs, local persistence and authorization design for writes. No public CORS authentication proxy and no copied corpus OAuth client identity.
+**Initial resource bound:** 16 active slices, 256 candidate library entries, at most 1 MiB total imported profile data, no model, one browser tab and local files first. Use a temporary private test branch for an authorized shared-writing experiment; no public write or automatic deployment. **Prerequisites:** strict profile schema, attribution fields, immutable version IDs, local persistence and authorization design for writes. No public CORS authentication proxy and no copied corpus OAuth client identity.
 
-**Retain/output:** canonical vectors, property tests, import/export fixtures, composition examples, concurrency traces and user feedback under `experiments/E04/`; local mixer/profile tooling first, shared registry/auth as a separately reviewed component.
+**Retain/output:** canonical vectors, property tests, import/export fixtures, composition examples, concurrency traces and user feedback under `experiments/E04/<run-id>/` in weft-loom, per the recording contract above; local mixer/profile tooling first, shared registry/auth as a separately reviewed component.
 
 ## E05 — Can an intent-driven application change itself usefully and recover?
 
-**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 3–4,12,16–20; [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 12–15. Applications-as-behaviors is an architectural hypothesis with several possible realizations.
+**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 3–4, 12, 16–20; [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 12–15. Applications-as-behaviors is an architectural hypothesis with several possible realizations.
 
 **Question and usefulness:** Can a bounded adaptive tool satisfy a new user constraint with less rework while preserving existing requirements and a complete rollback path?
 
@@ -106,13 +106,13 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** adaptation changes undeclared state, bypasses the action broker, fails a retained requirement, or costs more than the configuration baseline without compensating benefit. A task evaluator must be independent of the candidate that seeks acceptance.
 
-**Initial resource bound:** one task, fixture-only working directory, at most 2 speculative candidates, ten adaptation attempts,30 minutes total native compute and 8 GiB peak working-set target; no network/file writes outside the experiment workspace. Model size follows the cap rather than assuming 64 GB permits any checkpoint.
+**Initial resource bound:** one task, fixture-only working directory, at most 2 speculative candidates, ten adaptation attempts, 30 minutes total native compute and 8 GiB peak working-set target; no network/file writes outside the experiment workspace. Model size follows the cap rather than assuming 64 GB permits any checkpoint.
 
-**Prerequisites:** accepted authority/action schema, scoped process sandbox or equivalent capability boundary, executable task/retention suite, artifact journal and rollback. Ordinary Python subprocesses alone do not establish sandboxing. **Retain/output:** intent revisions, candidates, tests, chosen artifacts and replay bundle under `experiments/E05/`; accepted result becomes an independently useful app/harness example, not a claim that all applications are obsolete.
+**Prerequisites:** accepted authority/action schema, scoped process sandbox or equivalent capability boundary, executable task/retention suite, artifact journal and rollback. Ordinary Python subprocesses alone do not establish sandboxing. **Retain/output:** intent revisions, candidates, tests, chosen artifacts and replay bundle under `experiments/E05/<run-id>/` in weft-loom, per the recording contract above; accepted result becomes an independently useful app/harness example, not a claim that all applications are obsolete.
 
 ## E06 — Is the self-healing visual rule learned, persistent and generalizable?
 
-**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 9–11, plus the NCA widget line; [PROGRAM.md](charter.md) sets growth, persistence and damage metrics rather than the hand-coded widget as the evidence bar.
+**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 9–11, plus the NCA widget line; [historical charter](charter.md) sets growth, persistence and damage metrics rather than the hand-coded widget as the evidence bar.
 
 **Question and usefulness:** Does a trained local rule recover a target under unseen perturbations better than coordinate-aware reconstruction or a hand-coded CA, at acceptable cost?
 
@@ -122,13 +122,13 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** rule only works on training masks, drifts after the observation window, needs target-aware repainting to recover, or offers no useful advantage over the simple control. Stop training at its preregistered compute budget rather than tuning until one attractive example appears.
 
-**Initial resource bound:**64×64grid, at most 16 state channels and a small documented rule network;30 minutes initial training per condition, three seeds,8 GiB host-memory target. Measure CPU and MPS separately; browser inference on the exported artifact is another run. These caps are a pilot design, not an adequacy guarantee.
+**Initial resource bound:** 64×64 grid, at most 16 state channels and a small documented rule network; 30 minutes initial training per condition, three seeds, 8 GiB host-memory target. Measure CPU and MPS separately; browser inference on the exported artifact is another run. These caps are a pilot design, not an adequacy guarantee.
 
-**Prerequisites:** a cited/versioned training recipe with license, train/evaluation split, export parity checker and clear widget label. **Retain/output:** weights, training configuration, damage/seed corpus, full trajectory metrics and selected videos under `experiments/E06/`; theory note for observed mechanisms and a bounded browser demo if export parity passes.
+**Prerequisites:** a cited/versioned training recipe with license, train/evaluation split, export parity checker and clear widget label. **Retain/output:** weights, training configuration, damage/seed corpus, full trajectory metrics and selected videos under `experiments/E06/<run-id>/` in weft-loom, per the recording contract above; theory note for observed mechanisms and a bounded browser demo if export parity passes.
 
 ## E07 — Do novelty and decay improve adaptation without erasing useful behavior?
 
-**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 19,21–23,26–28; [runtime audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-runtime.md) distinguishes actual C1 behavior from the variants.
+**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 19, 21–23, 26–28; [runtime audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-runtime.md) distinguishes actual C1 behavior from the variants.
 
 **Question and usefulness:** Can constrained exploration and intelligent forgetting improve task-switch adaptation while retaining quality, diversity and reproducibility?
 
@@ -138,13 +138,15 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** novelty wins through magnitude inflation or lower task quality; decay fails to preserve protected parameters or produces divergent/sign-flipped updates; repeated seeds do not explain differences; promoted weights fail to reproduce scored output; insufficient/unready candidates are selected. Freeze external side effects until acceptance.
 
-**Initial resource bound:** current small matrix dimensions first,2 candidates/generation, at most 100 generations per condition, five fixed seeds and 1 GiB explicit tensor/arena allocation; cap a condition at 15 minutes. A real-model adapter follow-up gets a separate 8 GiB/30-minute pilot budget and new task/retention evidence. **Prerequisites:** #40/#47 I4 contract, #42 numeric semantics, truthful committed-state reporting, deterministic RNG, ownership/epoch/readiness and teardown tests.
+**Initial resource bound:** current small matrix dimensions first, 2 candidates/generation, at most 100 generations per condition, five fixed seeds and 1 GiB explicit tensor/arena allocation; cap a condition at 15 minutes. A real-model adapter follow-up gets a separate 8 GiB/30-minute pilot budget and new task/retention evidence. **Prerequisites:** the I4 contract ([I4-shared-memory.md](../interfaces/I4-shared-memory.md), from closed issue #40 and merged pull request #47), the I3 numeric semantics ([I3-invariant-gate.md](../interfaces/I3-invariant-gate.md), from closed issue #42), truthful committed-state reporting, deterministic RNG, ownership/epoch/readiness and teardown tests.
 
-**Retain/output:** candidate and accepted weights/deltas, complete input/configuration, scores, state transitions, rejection causes and replay record under `experiments/E07/`; a benchmarked adaptation harness plus a theory note separating numerical invariants from semantic safety.
+**Prior work:** [Quant pull request #181](https://github.com/Moissanite-Labs/quant/pull/181) (merged 2026-12-14) is a prior one-shot calibration experiment, not an E07 run and not a deployed sleep cycle. Its best one-shot arm scored 41/80 against 37/80 Pass@4 (paired p=0.2891) and neither candidate arm was promoted, so it missed the release gates stated there. E07 keeps its own evidence bar: task switch, earlier-task return, and restart replay.
+
+**Retain/output:** candidate and accepted weights/deltas, complete input/configuration, scores, state transitions, rejection causes and replay record under `experiments/E07/<run-id>/` in weft-loom, per the recording contract above; a benchmarked adaptation harness plus a theory note separating numerical invariants from semantic safety.
 
 ## E08 — Can a living user's chosen preferences be predicted with useful abstention?
 
-**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 5,12,30–35; [imprint](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/imprint.md) and [top-level audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-top_corpus.md); [PROGRAM.md](charter.md) separates a testamentary policy, a testable preference model and unsupported claims of survival.
+**Source intent:** [design thread](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread2-design-main-6C083A.md), turns 5, 12, 30–35; [imprint](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/imprint.md) and [top-level audit](https://github.com/Moissanite-Labs/weft-loom/blob/main/audit/notes-top_corpus.md); [historical charter](charter.md) separates a testamentary policy, a testable preference model and unsupported claims of survival.
 
 **Question and usefulness:** Can a voluntary, correctable preference model reduce repeated settings work while respecting explicit instructions and changes of mind?
 
@@ -154,11 +156,11 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** explicit user choice is overridden, prediction is less useful than saved settings, corrected preferences fail to propagate, retained data cannot be deleted, or uncertainty is hidden. Consent withdrawal stops collection and triggers the documented deletion path. A successful model predicts choices; it does not establish continuity of consciousness, identity or legal authority after death.
 
-**Initial resource bound:** a voluntary pilot of at most 100 labeled choices, local encrypted/private storage with an explicit retention date, no large model requirement,1 GiB computation target and 15 minutes per evaluation condition. **Prerequisites:** consent/feature purpose, accessible correction/reset, temporal split and abstention rules. **Retain/output:** redacted protocol, schema, aggregate metrics and deletion/revocation test evidence under `experiments/E08/`; raw personal labels remain in the agreed private location. A whitepaper can state findings and limits; societal/succession policy is E13, not implied by predictive accuracy.
+**Initial resource bound:** a voluntary pilot of at most 100 labeled choices, local encrypted/private storage with an explicit retention date, no large model requirement, 1 GiB computation target and 15 minutes per evaluation condition. **Prerequisites:** consent/feature purpose, accessible correction/reset, temporal split and abstention rules. **Retain/output:** redacted protocol, schema, aggregate metrics and deletion/revocation test evidence under `experiments/E08/<run-id>/` in weft-loom, per the recording contract above; raw personal labels remain in the agreed private location. A whitepaper can state findings and limits; societal/succession policy is E13, not implied by predictive accuracy.
 
 ## E09 — When is latent communication better than typed or textual messages?
 
-**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 16–18,22,28; Focal/Sympathetic/Dialectic and KV-cache proposals. The corpus assumes shared latent meaning more often than it demonstrates it.
+**Source intent:** [splicers genesis](https://github.com/Moissanite-Labs/weft-corpus/blob/main/weft/browser-sources/thread1-splicers-genesis-90133B.md), turns 16–18, 22, 28; Focal/Sympathetic/Dialectic and KV-cache proposals. The corpus assumes shared latent meaning more often than it demonstrates it.
 
 **Question and usefulness:** Does a compatible latent representation reduce cost/latency without losing task meaning, inspectability or version interoperability?
 
@@ -168,7 +170,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** latent channels only work with accidental shared coordinates, lose meaning after version change, underperform a typed baseline, or lack an inspectable way to reject malformed state. Arbitrary raw tensor shape equality does not establish semantic compatibility.
 
-**Initial resource bound:** two small compatible models or linear toy agents,512-dimensional messages, at most 1,000 held-out exchanges,2 GiB total tensor allocation and 30 minutes per condition; local loopback only. **Prerequisites:** precise message/schema/version semantics, seed/task baselines and bounded transport. **Retain/output:** encoders/projections, paired fixtures, benchmark and compatibility matrix under `experiments/E09/`; promote only demonstrated transport/representation combinations. Remote mesh and migration retain their separate consent gate.
+**Initial resource bound:** two small compatible models or linear toy agents, 512-dimensional messages, at most 1,000 held-out exchanges, 2 GiB total tensor allocation and 30 minutes per condition; local loopback only. **Prerequisites:** precise message/schema/version semantics, seed/task baselines and bounded transport. **Retain/output:** encoders/projections, paired fixtures, benchmark and compatibility matrix under `experiments/E09/<run-id>/` in weft-loom, per the recording contract above; promote only demonstrated transport/representation combinations. Remote mesh and migration retain their separate consent gate.
 
 ## E10 — Which mathematical claim survives contact with the actual numeric and graph semantics?
 
@@ -182,7 +184,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** counterexample, unproved premise, mismatch with actual numeric semantics, or a rule whose peer-port identity cannot be represented. Reduce the claim to what can be justified rather than labeling the full architecture proven.
 
-**Initial resource bound:** CPU-only, graphs up to 8 nodes for exhaustive pilot enumeration, at most 100,000 generated cases,2 GiB memory and 30 minutes per solver run. These are search limits, not proof limits or completeness claims. **Prerequisites:** producer/consumer agreement on I3/I5 contracts; known theorem tooling and versioned dependencies. **Retain/output:** definitions, proofs, failing witnesses, checked vectors and mapping to implementation under `experiments/E10/`; proof/technical note plus conformance tests. GPU/RTL claims require additional refinement evidence.
+**Initial resource bound:** CPU-only, graphs up to 8 nodes for exhaustive pilot enumeration, at most 100,000 generated cases, 2 GiB memory and 30 minutes per solver run. These are search limits, not proof limits or completeness claims. **Prerequisites:** producer/consumer agreement on I3/I5 contracts; known theorem tooling and versioned dependencies. **Retain/output:** definitions, proofs, failing witnesses, checked vectors and mapping to implementation under `experiments/E10/<run-id>/` in weft-loom, per the recording contract above; proof/technical note plus conformance tests. GPU/RTL claims require additional refinement evidence.
 
 ## E11 — Can an OS embodiment enforce a smaller, testable capability boundary?
 
@@ -196,7 +198,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** cell escapes assigned capabilities, failures corrupt adjacent state, the kernel adds no demonstrable benefit relative to the simpler harness, or architecture-specific reset assumptions are invalid. Native privileged code is outside this pilot.
 
-**Initial resource bound:**2 virtual CPUs,1 GiB guest RAM, a 2 GiB disk image and ten-minute boot/workload runs; one emulator instance. **Prerequisites:** select ISA and emulator, explicit memory/capability/scheduling spec, existing-OS baseline, issue naming prototype path and coordination with existing OS owners before cross-repo work. **Retain/output:** boot image/hash, toolchain, serial traces, fault fixtures and capability matrix under `experiments/E11/`; advance to native-device feasibility only after the comparison justifies it.
+**Initial resource bound:** 2 virtual CPUs, 1 GiB guest RAM, a 2 GiB disk image and ten-minute boot/workload runs; one emulator instance. **Prerequisites:** select ISA and emulator, explicit memory/capability/scheduling spec, existing-OS baseline, issue naming prototype path and coordination with existing OS owners before cross-repo work. **Retain/output:** boot image/hash, toolchain, serial traces, fault fixtures and capability matrix under `experiments/E11/<run-id>/` in weft-loom, per the recording contract above; advance to native-device feasibility only after the comparison justifies it.
 
 ## E12 — Does a hardware comparator or Terrafab loop beat an equal-work baseline?
 
@@ -206,7 +208,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Question B:** under which assumptions can a manufacturing feedback loop increase useful output per energy/resource cost? **Baseline:** fixed scheduling/control on the same plant/demand model. **Manipulated variable:** control policy; **fixed factors:** demand, energy, material constraints, failure rates and model assumptions. **Measurements:** throughput, yield, energy/material consumption, control stability and sensitivity to uncertain costs. **Falsifier:** gains depend on impossible units, ignored capital/delay or favorable-only assumptions.
 
-**Initial resource bound:** software simulation only, one small comparator/tile,4 GiB RAM target and 30 minutes per simulation/synthesis trial; plant simulation limited to an explicitly bounded toy scenario. No FPGA purchase, fabrication or live industrial actuation. **Prerequisites A:** E10 finite numerical/graph contract and a selected simulation target. **Prerequisites B:** dimensionally consistent plant/resource model, cited input assumptions, stable baseline controller and independent equal-work accounting; B does not require the IC proof, FPGA or new chip. **Retain/output:** vectors, RTL/model, synthesis/simulation reports, sensitivity tables and rejected assumptions under `experiments/E12/`; technical whitepaper. FPGA access, hardware-in-loop, industrial pilot and fabrication are separate resource/owner gates.
+**Initial resource bound:** software simulation only, one small comparator/tile, 4 GiB RAM target and 30 minutes per simulation/synthesis trial; plant simulation limited to an explicitly bounded toy scenario. No FPGA purchase, fabrication or live industrial actuation. **Prerequisites A:** E10 finite numerical/graph contract and a selected simulation target. **Prerequisites B:** dimensionally consistent plant/resource model, cited input assumptions, stable baseline controller and independent equal-work accounting; B does not require the IC proof, FPGA or new chip. **Retain/output:** vectors, RTL/model, synthesis/simulation reports, sensitivity tables and rejected assumptions under `experiments/E12/<run-id>/` in weft-loom, per the recording contract above; technical whitepaper. FPGA access, hardware-in-loop, industrial pilot and fabrication are separate resource/owner gates.
 
 ## E13 — Do executable permissions match the proposed constitution, and what remains social?
 
@@ -220,7 +222,7 @@ These tracks are not a compulsory staircase. E01, E03 and E04 can create useful 
 
 **Falsifier/stop:** stated policy can be disabled by an unnoticed privileged path, failed action leaves mutated state, provenance registration can be mistaken for ownership, a participant cannot revoke/appeal as specified, or the token-free baseline meets the need with less complexity. Successful local tests do not settle legal standing, fairness, adoption or political legitimacy.
 
-**Initial resource bound:** local ephemeral chain only, no keys with real funds, at most 1,000 bounded action traces,4 GiB RAM target and 30 minutes per run. **Prerequisites:** Solidity compile/test setup, explicit normative decisions, declared trusted computing base and representative stakeholder scenarios. **Retain/output:** policy version, contract/compiler hashes, traces, counterexamples and contested alternatives under `experiments/E13/`; executable conformance and constitutional research note. Public deployment, real money, organizational adoption and succession policy each require a separate concrete decision.
+**Initial resource bound:** local ephemeral chain only, no keys with real funds, at most 1,000 bounded action traces, 4 GiB RAM target and 30 minutes per run. **Prerequisites:** Solidity compile/test setup, explicit normative decisions, declared trusted computing base and representative stakeholder scenarios. **Retain/output:** policy version, contract/compiler hashes, traces, counterexamples and contested alternatives under `experiments/E13/<run-id>/` in weft-loom, per the recording contract above; executable conformance and constitutional research note. Public deployment, real money, organizational adoption and succession policy each require a separate concrete decision.
 
 ## How results change the program
 
