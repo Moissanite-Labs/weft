@@ -1,9 +1,12 @@
 name: Deploy site
 
 # Publishes site/ to w3ft.org via the Cloudflare Worker "ml-weft" (wrangler.jsonc).
-# Runs only when the repository variable SITE_DEPLOY_ENABLED is "true" and the
-# secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are set. Deploys go
-# through the "production" environment so you can require an approval.
+# Runs only from main, and only when the repository variable
+# SITE_DEPLOY_ENABLED is "true". The secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID must also be set. A missing secret fails the job at
+# the deploy step. It does not skip the job. Deploys go through the
+# "production" environment. Set required reviewers on that environment
+# before enabling. This file alone adds no approval.
 on:
   push:
     branches: [main]
@@ -19,7 +22,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: vars.SITE_DEPLOY_ENABLED == 'true'
+    if: vars.SITE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production
