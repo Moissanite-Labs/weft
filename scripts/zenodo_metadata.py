@@ -22,6 +22,7 @@ import html
 import json
 import re
 import sys
+from urllib.parse import urlparse
 from pathlib import Path
 
 import yaml
@@ -36,6 +37,44 @@ PAPER_LICENSE = "cc-by-4.0"
 REQUIRED = ("title", "upload_type", "description", "creators", "license", "access_right")
 CREATOR_KEYS = frozenset({"name", "affiliation", "orcid", "gnd"})
 RELATED_KEYS = frozenset({"identifier", "relation", "resource_type", "scheme"})
+# The keys this repository uses. Adding a Zenodo field means adding it here in
+# the same change, so a mistyped key cannot sit beside the real one unchecked.
+ZENODO_KEYS = frozenset(
+    {
+        "title",
+        "upload_type",
+        "description",
+        "creators",
+        "license",
+        "access_right",
+        "language",
+        "keywords",
+        "related_identifiers",
+    }
+)
+# Relation values Zenodo accepts for a related identifier.
+RELATIONS = frozenset(
+    {
+        "isCitedBy", "cites", "isSupplementTo", "isSupplementedBy",
+        "isContinuedBy", "continues", "isDescribedBy", "describes",
+        "hasMetadata", "isMetadataFor", "isNewVersionOf", "isPreviousVersionOf",
+        "isPartOf", "hasPart", "isReferencedBy", "references",
+        "isDocumentedBy", "documents", "isCompiledBy", "compiles",
+        "isVariantFormOf", "isOriginalFormOf", "isIdenticalTo",
+        "isAlternateIdentifier", "isReviewedBy", "reviews", "isDerivedFrom",
+        "isSourceOf", "isRequiredBy", "requires", "isObsoletedBy", "obsoletes",
+    }
+)
+# Person keys the CITATION.cff format defines for an author.
+CFF_AUTHOR_KEYS = frozenset(
+    {
+        "family-names", "given-names", "name-particle", "name-suffix",
+        "orcid", "affiliation", "address", "city", "region", "post-code",
+        "country", "email", "tel", "fax", "website", "alias",
+    }
+)
+DOI_RE = re.compile(r"10\.\d{4,9}/\S+")
+CFF_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 ORCID_RE = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
 LANGUAGE_RE = re.compile(r"[a-z]{3}")
 SOFTWARE_DOI_RE = re.compile(r"10\.5281/zenodo\.\d+")
@@ -82,6 +121,31 @@ def _non_empty_string(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _orcid_check_digit_ok(orcid: str) -> bool:
+    digits = orcid.replace("-", "")
+    total = 0
+    for ch in digits[:-1]:
+        total = (total + int(ch)) * 2
+    remainder = (12 - total % 11) % 11
+    return ("X" if remainder == 10 else str(remainder)) == digits[-1]
+
+
+def _keyword_errors(keywords: object, where: str) -> list[str]:
+    if not (
+        isinstance(keywords, list)
+        and keywords
+        and all(_non_empty_string(k) for k in keywords)
+    ):
+        return [f"{where}: 'keywords' must be a non-empty list of non-empty strings"]
+    errors = []
+    if any(k != k.strip() for k in keywords):
+        errors.append(f"{where}: 'keywords' entries must not hold padding spaces")
+    folded = [k.strip().casefold() for k in keywords]
+    if len(set(folded)) != len(folded):
+        errors.append(f"{where}: 'keywords' holds a duplicate entry")
+    return errors
+
+
 def _creator_names(meta: dict, errors: list[str]) -> list[str] | None:
     creators = meta.get("creators")
     if not isinstance(creators, list) or not creators:
@@ -97,9 +161,14 @@ def _creator_names(meta: dict, errors: list[str]) -> list[str] | None:
             errors.append(f".zenodo.json: creators[{i}] has unknown key(s) {unknown}")
             return None
         if "orcid" in creator and not (
-            isinstance(creator["orcid"], str) and ORCID_RE.fullmatch(creator["orcid"])
+            isinstance(creator["orcid"], str)
+            and ORCID_RE.fullmatch(creator["orcid"])
+            and _orcid_check_digit_ok(creator["orcid"])
         ):
-            errors.append(f".zenodo.json: creators[{i}] 'orcid' must look like 0000-0002-1825-0097")
+            errors.append(
+                f".zenodo.json: creators[{i}] 'orcid' must look like 0000-0002-1825-0097 "
+                "with a valid check digit"
+            )
             return None
         for key in ("affiliation", "gnd"):
             if key in creator and not _non_empty_string(creator[key]):
@@ -125,6 +194,20 @@ def _author_names(cff: dict, errors: list[str]) -> list[str] | None:
                 f"CITATION.cff: authors[{i}] needs non-empty 'family-names' and 'given-names'"
             )
             return None
+        unknown = sorted(set(author) - CFF_AUTHOR_KEYS)
+        if unknown:
+            errors.append(f"CITATION.cff: authors[{i}] has unknown key(s) {unknown}")
+            return None
+        if "orcid" in author:
+            orcid = author["orcid"]
+            prefix = "https://orcid.org/"
+            bare = orcid[len(prefix):] if isinstance(orcid, str) and orcid.startswith(prefix) else ""
+            if not (ORCID_RE.fullmatch(bare) and _orcid_check_digit_ok(bare)):
+                errors.append(
+                    f"CITATION.cff: authors[{i}] 'orcid' must look like "
+                    "https://orcid.org/0000-0002-1825-0097 with a valid check digit"
+                )
+                return None
         names.append(f"{author['family-names']}, {author['given-names']}")
     return names
 
@@ -139,6 +222,9 @@ def check() -> list[str]:
     if not isinstance(meta, dict):
         errors.append(".zenodo.json: top level must be an object")
         meta = {}
+    unknown = sorted(set(meta) - ZENODO_KEYS - {"version"})
+    if unknown:
+        errors.append(f".zenodo.json: unknown key(s) {unknown}")
     for key in REQUIRED:
         if key not in meta:
             errors.append(f".zenodo.json: missing '{key}'")
@@ -158,12 +244,8 @@ def check() -> list[str]:
         isinstance(meta["language"], str) and LANGUAGE_RE.fullmatch(meta["language"])
     ):
         errors.append(".zenodo.json: 'language' must be a three-letter code like 'eng'")
-    if "keywords" in meta and not (
-        isinstance(meta["keywords"], list)
-        and meta["keywords"]
-        and all(_non_empty_string(k) for k in meta["keywords"])
-    ):
-        errors.append(".zenodo.json: 'keywords' must be a non-empty list of non-empty strings")
+    if "keywords" in meta:
+        errors.extend(_keyword_errors(meta["keywords"], ".zenodo.json"))
     if "related_identifiers" in meta:
         related = meta["related_identifiers"]
         if not isinstance(related, list) or not related:
@@ -192,6 +274,26 @@ def check() -> list[str]:
                     errors.append(
                         f".zenodo.json: related_identifiers[{i}] 'resource_type' must be a non-empty string"
                     )
+                relation = entry.get("relation")
+                if _non_empty_string(relation) and relation not in RELATIONS:
+                    errors.append(
+                        f".zenodo.json: related_identifiers[{i}] 'relation' {relation!r} "
+                        "is not a relation Zenodo accepts"
+                    )
+                scheme = entry.get("scheme")
+                if _non_empty_string(identifier) and scheme == "url":
+                    parsed = urlparse(identifier)
+                    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                        errors.append(
+                            f".zenodo.json: related_identifiers[{i}] 'identifier' must be "
+                            "an http or https URL with a host when 'scheme' is 'url'"
+                        )
+                elif _non_empty_string(identifier) and scheme == "doi":
+                    if not DOI_RE.fullmatch(identifier):
+                        errors.append(
+                            f".zenodo.json: related_identifiers[{i}] 'identifier' must "
+                            "look like a DOI when 'scheme' is 'doi'"
+                        )
 
     try:
         cff = yaml.load(CITATION.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
@@ -201,8 +303,13 @@ def check() -> list[str]:
     if not isinstance(cff, dict):
         errors.append("CITATION.cff: top level must be a mapping")
         cff = {}
-    if not _non_empty_string(cff.get("cff-version")):
-        errors.append("CITATION.cff: 'cff-version' must be a non-empty string")
+    if not (
+        _non_empty_string(cff.get("cff-version"))
+        and CFF_VERSION_RE.fullmatch(cff["cff-version"])
+    ):
+        errors.append("CITATION.cff: 'cff-version' must look like 1.2.0")
+    if "keywords" in cff:
+        errors.extend(_keyword_errors(cff["keywords"], "CITATION.cff"))
     if not _non_empty_string(cff.get("message")):
         errors.append("CITATION.cff: 'message' must be a non-empty string")
     if "type" in cff and cff["type"] != "software":
@@ -226,11 +333,32 @@ def abstract_html(markdown: str) -> str:
     """The front-matter abstract as the simple HTML Zenodo accepts."""
     paragraphs = []
     for block in re.split(r"\n\s*\n", markdown.strip()):
+        if not block.strip():
+            continue
         text = html.escape(" ".join(block.split()), quote=False)
+        # Code spans and escaped asterisks stay literal: hold them aside while
+        # the emphasis rules run, then put them back.
+        held: list[str] = []
+
+        def hold(value: str) -> str:
+            held.append(value)
+            return f"\x00{len(held) - 1}\x00"
+
+        text = re.sub(r"`([^`]+)`", lambda m: hold(f"<code>{m.group(1)}</code>"), text)
+        text = text.replace("\\*", hold("*"))
         text = re.sub(r"\$([^$]+)\$", r"\1", text)  # Zenodo shows no maths; inline symbols read fine bare
-        text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+
+        def link(match: re.Match) -> str:
+            label, href = match.group(1), match.group(2)
+            parsed = urlparse(href)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return match.group(0)
+            return f'<a href="{href.replace(chr(34), "&quot;")}">{label}</a>'
+
+        text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, text)
+        text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", text)
-        text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+        text = re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], text)
         paragraphs.append(f"<p>{text}</p>")
     return "".join(paragraphs)
 
@@ -290,6 +418,10 @@ def main() -> int:
     parser.add_argument("--software-doi", help="the software record's concept DOI, once minted")
     parser.add_argument("--out", type=Path, help="directory for one JSON file per paper")
     args = parser.parse_args()
+    if args.check and args.command:
+        parser.error("--check and papers cannot be combined")
+    if not args.command and (args.software_doi or args.out):
+        parser.error("--software-doi and --out need the papers command")
 
     if args.check or not args.command:
         errors = check()
@@ -299,6 +431,11 @@ def main() -> int:
             print("zenodo metadata: ok")
         return 1 if errors else 0
 
+    errors = check()
+    if errors:
+        for e in errors:
+            print(f"error: {e}", file=sys.stderr)
+        return 1
     creators = load_zenodo()["creators"]
     records = {p["slug"]: paper_record(p, creators, args.software_doi) for p in find_papers()}
     if args.out:
