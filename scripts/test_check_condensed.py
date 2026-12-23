@@ -219,6 +219,100 @@ class CheckOneTest(unittest.TestCase):
         ok, out = self.check(data, page_text=page)
         self.assertTrue(ok, out)
 
+    def test_duplicate_section_id_fails(self):
+        # condense.js looks each section up by id, so two sections with
+        # one id both fold from the one entry.
+        page = PAGE.replace(
+            "</article>",
+            '<section id="intro"><h2>Again</h2>'
+            "<p>one two three four five</p></section></article>",
+        )
+        ok, out = self.check(good_data(), page_text=page)
+        self.assertFalse(ok)
+        self.assertIn("section id intro appears 2 times", out)
+
+    def test_abstract_id_collision_fails(self):
+        # An id="abstract" section and a class="abstract" section with
+        # no id share the key condense.js looks up.
+        page = (
+            '<main><article class="paper">'
+            '<section id="abstract"><h2>A</h2>'
+            "<p>alpha beta gamma delta epsilon zeta</p></section>"
+            '<section class="abstract"><h2>B</h2>'
+            "<p>one two three four five six</p></section>"
+            "</article></main>"
+        )
+        data = {
+            "blocks": {KEY: ["a", "b", "c"]},
+            "headings": {"abstract": ["1", "2", "3", "4", "5"]},
+            "tldr": {"abstract": "t"},
+            "eli5": {"abstract": "e"},
+        }
+        ok, out = self.check(data, page_text=page)
+        self.assertFalse(ok)
+        self.assertIn("section id abstract appears 2 times", out)
+
+    def test_nested_article_counts_section_once(self):
+        # querySelectorAll returns the section once, so the count and
+        # the duplicate check must too.
+        page = PAGE.replace(
+            '<article class="paper">',
+            '<article class="paper"><article class="paper">',
+        ).replace("</article>", "</article></article>")
+        ok, out = self.check(good_data(), page_text=page)
+        self.assertTrue(ok, out)
+        self.assertIn("2 sections", out)
+
+    def test_missing_blocks_group_fails(self):
+        # loadCondensed returns null without data.blocks, so nothing
+        # condenses. An empty blocks object stays allowed.
+        data = good_data()
+        del data["blocks"]
+        ok, out = self.check(data)
+        self.assertFalse(ok)
+        self.assertIn("no blocks group", out)
+        ok, out = self.check({})
+        self.assertFalse(ok)
+        self.assertIn("no blocks group", out)
+
+    def test_markup_only_versions_fail(self):
+        # The browser sets versions as innerHTML, so markup with no
+        # text under it folds a passage to nothing visible.
+        data = good_data()
+        data["blocks"][KEY] = ["<b></b>", "<!--x-->", "<br>"]
+        ok, out = self.check(data)
+        self.assertFalse(ok)
+        self.assertIn("blank or non-text version", out)
+        data = good_data()
+        data["headings"]["intro"] = ["<b></b>"] * 5
+        data["tldr"]["intro"] = "<br>"
+        data["eli5"]["intro"] = "&nbsp;"
+        ok, out = self.check(data)
+        self.assertFalse(ok)
+        self.assertIn("blank or non-text entry", out)
+        self.assertIn("tldr for intro is not a line of text", out)
+        self.assertIn("eli5 for intro is not a line of text", out)
+
+    def test_markup_around_text_passes(self):
+        data = good_data()
+        data["blocks"][KEY] = ["<em>short</em> form", "a &lt; b", "shortest"]
+        ok, out = self.check(data)
+        self.assertTrue(ok, out)
+
+    def test_bom_data_file_loads(self):
+        # fetch().json() strips a UTF-8 byte order mark.
+        ok, out = self.check(None, raw="\ufeff" + json.dumps(good_data()))
+        self.assertTrue(ok, out)
+
+    def test_deeply_nested_page_fails_without_raising(self):
+        page = (
+            "<main>" + "<div>" * 2000
+            + "<p>alpha beta gamma delta</p>" + "</div>" * 2000 + "</main>"
+        )
+        ok, out = self.check({"blocks": {}}, page_text=page)
+        self.assertFalse(ok)
+        self.assertIn("cannot read page", out)
+
 
 if __name__ == "__main__":
     unittest.main()
