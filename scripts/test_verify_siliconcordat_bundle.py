@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -127,6 +128,7 @@ class CheckLabPagesTest(unittest.TestCase):
         (dist / "styles.css").write_text(":root { --gold: #d9c7a0; }\n", encoding="utf-8")
         (dist / "ml").mkdir()
         (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
+        (dist / "assets").mkdir()
         return dist
 
     def _patched(self, dist: Path):
@@ -180,6 +182,7 @@ class HrefFormsTest(unittest.TestCase):
         )
         (dist / "ml").mkdir()
         (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
+        (dist / "assets").mkdir()
         with (
             mock.patch.object(verify, "DIST", dist),
             mock.patch.object(verify, "WEFT", dist / "weft"),
@@ -286,6 +289,7 @@ class BundleShapeTest(unittest.TestCase):
         )
         (dist / "ml").mkdir()
         (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
+        (dist / "assets").mkdir()
         return dist
 
     def _run(self, dist: Path, fn) -> None:
@@ -391,6 +395,166 @@ class BundleShapeTest(unittest.TestCase):
             encoding="utf-8",
         )
         self._run(dist, verify.check_lab_pages)
+
+
+class BrowserFormTest(unittest.TestCase):
+    """Forms a browser resolves to an unprefixed path, a look-alike
+    host, or the /weft mirror, which the checks used to pass."""
+
+    def _dist(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        weft = dist / "weft"
+        weft.mkdir()
+        (weft / "index.html").write_text(
+            '<a href="/weft/assets/site.css">a</a>'
+            '<a href="/weft/papers/">p</a>\n',
+            encoding="utf-8",
+        )
+        (weft / "_headers").write_text("/weft/*\n  X-Test: 1\n", encoding="utf-8")
+        (dist / "index.html").write_text("<p>lab</p>\n", encoding="utf-8")
+        (dist / "styles.css").write_text(
+            ":root { --gold: #d9c7a0; }\n", encoding="utf-8"
+        )
+        (dist / "ml").mkdir()
+        (dist / "ml" / "index.html").write_text("<p>ml</p>\n", encoding="utf-8")
+        (dist / "assets").mkdir()
+        return dist
+
+    def _run(self, dist: Path, fn) -> None:
+        with (
+            mock.patch.object(verify, "DIST", dist),
+            mock.patch.object(verify, "WEFT", dist / "weft"),
+        ):
+            fn()
+
+    def _fails(self, dist: Path, fn) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._run(dist, fn)
+
+    def test_backslash_tab_and_entity_paths_fail(self) -> None:
+        for text in (
+            '<a href="/assets\\evil.css">a</a>',
+            '<a href="\\assets\\evil.css">a</a>',
+            '<a href="/\\assets/evil.css">a</a>',
+            '<a href="/ass\tets/evil.css">a</a>',
+            '<a href="/ass\nets/evil.css">a</a>',
+            '<a href="/ass&#9;ets/evil.css">a</a>',
+            '<a href="&#47assets/evil.css">a</a>',
+            '<a href="&#92;assets/evil.css">a</a>',
+        ):
+            with self.subTest(text=text):
+                dist = self._dist()
+                (dist / "weft" / "extra.html").write_text(text, encoding="utf-8")
+                self._fails(dist, verify.check_weft_rewrites)
+
+    def test_windows_and_similar_paths_pass(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "extra.html").write_text(
+            "<p>C:\\assets\\evil.css and x/assets/y and /assets-foo</p>\n",
+            encoding="utf-8",
+        )
+        self._run(dist, verify.check_weft_rewrites)
+
+    def test_md_and_map_files_are_scanned(self) -> None:
+        for name in ("notes.md", "app.js.map", "app.webmanifest"):
+            with self.subTest(name=name):
+                dist = self._dist()
+                (dist / "weft" / name).write_text(
+                    '<a href="/assets/evil.css">a</a>', encoding="utf-8"
+                )
+                self._fails(dist, verify.check_weft_rewrites)
+
+    def test_lookalike_presence_does_not_count(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "index.html").write_text(
+            "<!-- /weft/assets-foo /weft/papers-foo -->\n", encoding="utf-8"
+        )
+        self._fails(dist, verify.check_weft_rewrites)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
+    def test_fifo_in_weft_tree_fails(self) -> None:
+        dist = self._dist()
+        os.mkfifo(dist / "weft" / "pipe")
+        self._fails(dist, verify.check_weft_rewrites)
+
+    def test_headers_rule_line_with_space_fails(self) -> None:
+        dist = self._dist()
+        (dist / "weft" / "_headers").write_text(
+            "/* # all\n  X-Test: 1\n/weft/*\n  X-Test: 1\n", encoding="utf-8"
+        )
+        self._fails(dist, verify.check_headers_catchall)
+
+    def test_lab_url_forms_with_lookalike_host_fail(self) -> None:
+        evil = "https://w3ft.org.evil.example/x"
+        for html_text in (
+            f'<img srcset="{evil}.png 1x">',
+            f'<meta http-equiv="refresh" content="0; url={evil}">',
+            f'<object data="{evil}"></object>',
+            f'<a ping="{evil}" href="/x">m</a>',
+            f"<style>.a {{ background: url({evil}.png); }}</style>",
+        ):
+            with self.subTest(html=html_text):
+                dist = self._dist()
+                (dist / "index.html").write_text(html_text, encoding="utf-8")
+                self._fails(dist, verify.check_lab_pages)
+        for css in (
+            f'@import "{evil}.css";\n:root {{ --gold: #d9c7a0; }}\n',
+            f".a {{ background: url({evil}.png); }}\n"
+            ":root { --gold: #d9c7a0; }\n",
+        ):
+            with self.subTest(css=css):
+                dist = self._dist()
+                (dist / "styles.css").write_text(css, encoding="utf-8")
+                self._fails(dist, verify.check_lab_pages)
+
+    def test_good_lab_url_forms_pass(self) -> None:
+        dist = self._dist()
+        (dist / "index.html").write_text(
+            '<img srcset="https://w3ft.org/x.png 1x, /assets/x.png 2x">'
+            '<meta http-equiv="refresh" content="5">'
+            '<a href="https://w3ft.org/papers/">papers</a>\n',
+            encoding="utf-8",
+        )
+        self._run(dist, verify.check_lab_pages)
+
+    def test_relative_and_dot_segment_mirror_links_fail(self) -> None:
+        for html_text in (
+            '<a href="weft/papers">m</a>',
+            '<a href="./weft/papers">m</a>',
+            '<a href="/ml/../weft/papers">m</a>',
+            '<a href="\\weft\\papers">m</a>',
+            '<a href="/we\tft/papers">m</a>',
+        ):
+            with self.subTest(html=html_text):
+                dist = self._dist()
+                (dist / "index.html").write_text(html_text, encoding="utf-8")
+                self._fails(dist, verify.check_lab_pages)
+        dist = self._dist()
+        (dist / "ml" / "index.html").write_text(
+            '<a href="../weft/papers">m</a>', encoding="utf-8"
+        )
+        self._fails(dist, verify.check_lab_pages)
+
+    def test_ml_relative_weft_and_planned_mirror_pass(self) -> None:
+        dist = self._dist()
+        (dist / "ml" / "index.html").write_text(
+            '<a href="weft/papers">m</a>', encoding="utf-8"
+        )
+        self._run(dist, verify.check_lab_pages)
+        dist = self._dist()
+        (dist / "index.html").write_text(
+            "<p>siliconcordat.com/weft is planned</p>"
+            '<a href="weft/papers">m</a>\n',
+            encoding="utf-8",
+        )
+        self._run(dist, verify.check_lab_pages)
+
+    def test_missing_assets_dir_fails(self) -> None:
+        dist = self._dist()
+        (dist / "assets").rmdir()
+        self._fails(dist, verify.check_lab_pages)
 
 
 if __name__ == "__main__":
