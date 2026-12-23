@@ -53,7 +53,9 @@ def encode_sym2p_line(
 
 
 # Signed decimal with optional fraction and exponent (Python float repr can emit 1e-05).
-_METRIC_VALUE = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
+# ASCII digits only: Python \d also matches Unicode decimal digits, which
+# float() reads, and the browser parser rejects them. The encoder emits ASCII.
+_METRIC_VALUE = r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
 _METRIC_RE = re.compile(rf"\(([A-Za-z0-9_]+) ({_METRIC_VALUE})\)")
 # The whole line, in the only form the encoder produces: two hex digits, colon,
 # two hex digits, colon, four decimal digits, the payload, then either nothing
@@ -69,7 +71,9 @@ _LINE_RE = re.compile(
 def parse_sym2p_line(line: str) -> dict[str, Any]:
     if not isinstance(line, str):
         raise ValueError(f"SYM-2P line must be a str, got {type(line).__name__}")
-    match = _LINE_RE.fullmatch(line.strip())
+    # ASCII whitespace only, matching the browser parser: str.strip() also
+    # removes U+0085 and U+001C, which JavaScript trim() keeps.
+    match = _LINE_RE.fullmatch(line.strip(" \t\n\v\f\r"))
     if match is None:
         raise ValueError("SYM-2P line is malformed")
     role = int(match.group(1), 16)
