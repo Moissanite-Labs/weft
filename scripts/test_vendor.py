@@ -254,6 +254,85 @@ class VendorCopyTest(unittest.TestCase):
         vendor.MANIFEST.write_bytes(b"\xff\xfe{}")
         self.assertTrue(any("cannot read" in e for e in vendor.check()))
 
+    def test_assume_unchanged_edit_is_refused_and_nothing_is_written(self):
+        checkout = self.checkouts["eido"]
+        self.git(checkout, "update-index", "--assume-unchanged", "src/aesthetic-mixer.js")
+        (checkout / "src/aesthetic-mixer.js").write_text(
+            "uncommitted\n", encoding="utf-8"
+        )
+        with self.assertRaises(SystemExit):
+            vendor.vendor(self.checkouts)
+        self.assertFalse((self.site / "assets/js/aesthetic-mixer.js").exists())
+        self.assertFalse(vendor.MANIFEST.exists())
+
+    def test_skip_worktree_edit_is_refused_and_nothing_is_written(self):
+        checkout = self.checkouts["eido"]
+        self.git(checkout, "update-index", "--skip-worktree", "src/simplex-pad.js")
+        (checkout / "src/simplex-pad.js").write_text(
+            "uncommitted\n", encoding="utf-8"
+        )
+        with self.assertRaises(SystemExit):
+            vendor.vendor(self.checkouts)
+        self.assertFalse((self.site / "assets/js/simplex-pad.js").exists())
+        self.assertFalse(vendor.MANIFEST.exists())
+
+    def test_crlf_checkout_copies_the_blob_bytes_at_head(self):
+        checkout = self.checkouts["eido"]
+        (checkout / ".gitattributes").write_text(
+            "src/*.js text eol=crlf\n", encoding="utf-8"
+        )
+        self.git(checkout, "add", "-A")
+        self.git(checkout, "commit", "-qm", "crlf attributes")
+        self.heads["eido"] = self.git(checkout, "rev-parse", "HEAD").strip()
+        for path in (checkout / "src").glob("*.js"):
+            path.unlink()
+        self.git(checkout, "checkout", "--", "src")
+        self.assertIn(b"\r\n", (checkout / "src/aesthetic-mixer.js").read_bytes())
+        manifest = vendor.vendor(self.checkouts)
+        copied = (self.site / "assets/js/aesthetic-mixer.js").read_bytes()
+        self.assertEqual(copied, b"eido:src/aesthetic-mixer.js\n")
+        self.assertEqual(manifest["sources"]["eido"]["commit"], self.heads["eido"])
+        self.assertEqual(vendor.check(), [])
+
+    def test_symlinked_parent_directory_fails_check(self):
+        vendor.vendor(self.checkouts)
+        outside = self.root / "outside-js"
+        outside.mkdir()
+        for path in (self.site / "assets/js").iterdir():
+            (outside / path.name).write_bytes(path.read_bytes())
+            path.unlink()
+        (self.site / "assets/js").rmdir()
+        os.symlink(outside, self.site / "assets/js")
+        errors = vendor.check()
+        self.assertTrue(any("assets/js" in e for e in errors))
+
+    def test_hard_linked_destination_is_refused_and_target_kept(self):
+        victim = self.root / "victim.txt"
+        victim.write_text("victim\n", encoding="utf-8")
+        dst = self.site / "assets/js/cell-layout.js"
+        dst.parent.mkdir(parents=True)
+        os.link(victim, dst)
+        with self.assertRaises(SystemExit):
+            vendor.vendor(self.checkouts)
+        self.assertEqual(victim.read_text(encoding="utf-8"), "victim\n")
+
+    def test_symlinked_site_directory_is_refused(self):
+        real_site = self.root / "real-site"
+        self.site.rename(real_site)
+        os.symlink(real_site, self.site)
+        with self.assertRaises(SystemExit):
+            vendor.vendor(self.checkouts)
+        self.assertFalse((real_site / "assets/js/aesthetic-mixer.js").exists())
+        self.assertTrue(any("site is a symlink" in e for e in vendor.check()))
+
+    def test_duplicate_manifest_key_is_refused_before_copying(self):
+        vendor.MANIFEST.write_text(
+            '{"sources": {}, "sources": {}}', encoding="utf-8"
+        )
+        with self.assertRaises(SystemExit):
+            vendor.vendor(self.checkouts)
+        self.assertFalse((self.site / "assets/js/aesthetic-mixer.js").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
