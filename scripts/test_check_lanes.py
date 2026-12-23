@@ -78,6 +78,37 @@ class MisplacedTest(unittest.TestCase):
         ]
         self.assertEqual(lanes.misplaced(paths), sorted(paths))
 
+    def test_disguised_research_names_fail(self) -> None:
+        paths = [
+            "experiments /e.md",
+            "experiments./e.md",
+            " notes/n.md",
+            "audit\u200b/a.md",
+            "exper\u200biments/e.md",
+            "\ufeffnotes/n.md",
+            "experiments\u00a0/e.md",
+            "\uff45xperiments/e.md",
+            "\uff21UDIT/a.md",
+            "experiments\\e.md",
+            "docs/program/experiments /e.md",
+            "docs\\design-notes\\new.md",
+            "docs/design-notes /new.md",
+            "audit\u200b",
+            "notes ",
+            "./experiments/e.md",
+        ]
+        self.assertEqual(lanes.misplaced(paths), sorted(paths))
+
+    def test_lookalike_names_pass(self) -> None:
+        # A longer name is a different directory, not a research directory
+        # in disguise.
+        paths = [
+            "notes-app/main.py",
+            "audit-tool/main.py",
+            "docs/design-notes2/n.md",
+        ]
+        self.assertEqual(lanes.misplaced(paths), [])
+
     def test_non_utf8_filename_does_not_crash_the_check(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
