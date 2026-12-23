@@ -29,8 +29,13 @@ RETIRED = (
 # mixed pair (/\assets) resolves to a host named assets, and so does
 # //assets, so both count. A Windows drive path (C:\assets) is not a
 # URL path and passes.
+# A backslash before a slash is an escaped slash, as in the regex
+# /\/papers\/ in condensed-papers.js, which matches the mirror path
+# /weft/papers/ as written. That form passes. A backslash that a
+# browser reads as a separator is not followed by a slash.
 BAD_WEEFT_PATH = re.compile(
-    r"(?<![\w-])(?<![A-Za-z]:)[/\\](?:assets|papers)(?=$|[/\\\?#\s\"'`<>\]\)}])"
+    r"(?<![\w-])(?<![A-Za-z]:)[/\\](?:assets|papers)"
+    r"(?=$|[/\?#\s\"'`<>\]\)}]|\\(?![/]))"
 )
 # Presence of a real prefixed path. /weft/assets-foo does not count.
 WEFT_ASSETS = re.compile(r"/weft/assets(?=$|[/\\\?#\s\"'`<>\]\)}])")

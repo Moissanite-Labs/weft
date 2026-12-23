@@ -452,7 +452,8 @@ class BrowserFormTest(unittest.TestCase):
     def test_windows_and_similar_paths_pass(self) -> None:
         dist = self._dist()
         (dist / "weft" / "extra.html").write_text(
-            "<p>C:\\assets\\evil.css and x/assets/y and /assets-foo</p>\n",
+            "<p>C:\\assets\\evil.css and x/assets/y and /assets-foo</p>"
+            "<script>const m = /\\/papers\\/([^/]+)\\//;</script>\n",
             encoding="utf-8",
         )
         self._run(dist, verify.check_weft_rewrites)
