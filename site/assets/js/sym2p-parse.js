@@ -21,7 +21,9 @@ const LINE_RE = new RegExp(
 
 function matchLine(line) {
   if (typeof line !== "string") return null;
-  const trimmed = line.trim();
+  // ASCII whitespace only, matching the Python parser: trim() also removes
+  // U+FEFF and U+00A0, which Python strip() keeps or reads differently.
+  const trimmed = line.replace(/^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g, "");
   const match = LINE_RE.exec(trimmed);
   if (!match || match[0] !== trimmed) return null;
   return match;

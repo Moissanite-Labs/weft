@@ -124,3 +124,21 @@ test("digestSha256Hex requires a string", async () => {
     await assert.rejects(() => digestSha256Hex(bad), /expects a string/);
   }
 });
+
+test("metric values take ASCII digits only", async () => {
+  for (const digits of ["\u0661\u0662\u0663", "\uff11\uff12", "\u0967"]) {
+    const payload = `[s-exp (m ${digits})]`;
+    const line = ":01:03:0001" + payload + (await digestSha256Hex(payload));
+    assert.throws(() => parseSym2pLine(line), /malformed/);
+    assert.equal(await verifySym2pLine(line), false);
+  }
+});
+
+test("only ASCII whitespace wraps a line", async () => {
+  for (const wrap of ["\u0085", "\u001c", "\ufeff", "\u00a0"]) {
+    assert.throws(() => parseSym2pLine(wrap + GOLDEN_LINE + wrap), /malformed/);
+    assert.equal(await verifySym2pLine(wrap + GOLDEN_LINE + wrap), false);
+  }
+  assert.equal(parseSym2pLine(" \t\r\n" + GOLDEN_LINE + "\n").sequence, 42);
+  assert.equal(await verifySym2pLine(" \t\r\n" + GOLDEN_LINE + "\n"), true);
+});

@@ -177,5 +177,25 @@ class HarvestPayload(unittest.TestCase):
                 telemetry_payload_from_harvest(data)
 
 
+    def test_metric_values_take_ascii_digits_only(self):
+        # Python \d matches Unicode decimal digits and float() reads them;
+        # the browser parser rejects them and the encoder emits ASCII.
+        for digits in ("\u0661\u0662\u0663", "\uff11\uff12", "\u0967"):
+            payload = f"[s-exp (m {digits})]"
+            line = ":01:03:0001" + payload + hashlib.sha256(payload.encode()).hexdigest()
+            with self.subTest(digits=digits), self.assertRaises(ValueError):
+                parse_sym2p_line(line)
+
+    def test_only_ascii_whitespace_wraps_a_line(self):
+        # str.strip() and JavaScript trim() use different whitespace sets;
+        # both parsers strip ASCII whitespace only.
+        for wrap in ("\u0085", "\u001c", "\ufeff", "\u00a0"):
+            with self.subTest(wrap=repr(wrap)), self.assertRaises(ValueError):
+                parse_sym2p_line(wrap + GOLDEN_LINE + wrap)
+        parsed = parse_sym2p_line(" \t\r\n" + GOLDEN_LINE + "\n")
+        self.assertEqual(parsed["sequence"], 42)
+        self.assertTrue(parsed["hash_valid"])
+
+
 if __name__ == "__main__":
     unittest.main()
