@@ -94,8 +94,73 @@ class UncoveredTest(unittest.TestCase):
     def test_chained_command_tail_is_not_a_glob(self) -> None:
         paths = ["a/test_a.mjs", "b/test_b.mjs"]
         texts = ["run: node --test a/test_*.mjs && echo b/test_b.mjs"]
-        # The exact path after && still counts as a mention; the glob does
-        # not swallow it. Both files are covered, by different rules.
+        # The glob covers a/test_a.mjs only. Echoing b/test_b.mjs after &&
+        # names it without running it.
+        self.assertEqual(coverage.uncovered(paths, texts), ["b/test_b.mjs"])
+
+    def test_naming_a_file_does_not_run_it(self) -> None:
+        paths = ["scripts/test_a.py"]
+        texts = [
+            "      - name: scripts/test_a.py\n"
+            "        env:\n"
+            "          T: scripts/test_a.py\n"
+            "        run: echo scripts/test_a.py # scripts/test_a.py\n"
+        ]
+        self.assertEqual(coverage.uncovered(paths, texts), ["scripts/test_a.py"])
+
+    def test_longer_path_does_not_run_the_file(self) -> None:
+        paths = ["scripts/test_a.py"]
+        texts = [
+            "run: python3 scripts/test_a.py.bak\n"
+            "run: python3 xscripts/test_a.py\n"
+            "run: python3 -m py_compile scripts/test_a.py\n"
+        ]
+        self.assertEqual(coverage.uncovered(paths, texts), ["scripts/test_a.py"])
+
+    def test_echoed_discover_and_node_do_not_count(self) -> None:
+        paths = ["scripts/test_a.py", "a/test_b.mjs"]
+        texts = [
+            "run: echo unittest discover -s scripts -p test_a.py\n"
+            "- name: node --test a/test_b.mjs\n"
+            "  run: true # node --test a/test_b.mjs\n"
+        ]
+        self.assertEqual(
+            coverage.uncovered(paths, texts), ["a/test_b.mjs", "scripts/test_a.py"]
+        )
+
+    def test_run_block_and_continuation_count_other_blocks_do_not(self) -> None:
+        paths = ["scripts/test_a.py", "scripts/test_b.py"]
+        texts = [
+            "      - uses: some/action@v1\n"
+            "        with:\n"
+            "          script: |\n"
+            "            python3 scripts/test_b.py\n"
+            "      - run: |\n"
+            "          python3 -m unittest discover \\\n"
+            "            -s scripts -p test_a.py\n"
+        ]
+        self.assertEqual(coverage.uncovered(paths, texts), ["scripts/test_b.py"])
+
+    def test_node_flag_value_is_not_a_glob_and_bare_node_test(self) -> None:
+        paths = ["a/test_a.mjs", "a/widget.test.mjs", "b/deep/widget.test.mjs"]
+        texts = [
+            "run: node --test --test-name-pattern a/test_a.mjs a/widget.test.mjs\n"
+        ]
+        self.assertEqual(
+            coverage.uncovered(paths, texts),
+            ["a/test_a.mjs", "b/deep/widget.test.mjs"],
+        )
+        self.assertEqual(
+            coverage.uncovered(paths, ["run: node --test"]),
+            ["a/test_a.mjs"],
+        )
+
+    def test_bash_c_and_direct_invocation_count(self) -> None:
+        paths = ["scripts/test_a.py", "scripts/test_b.sh"]
+        texts = [
+            "run: bash -c 'python3 scripts/test_a.py'\n"
+            "run: ./scripts/test_b.sh\n"
+        ]
         self.assertEqual(coverage.uncovered(paths, texts), [])
 
 
