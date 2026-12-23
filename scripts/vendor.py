@@ -56,6 +56,8 @@ def sha256(path: Path) -> str:
 
 
 def check() -> list[str]:
+    if SITE.is_symlink():
+        return ["site is a symlink"]
     errors = []
 
     def object_without_duplicates(pairs):
@@ -127,8 +129,14 @@ def check() -> list[str]:
                     f"site/VENDORED.json entry {name}:{upstream} sha256 must be 64 hex characters"
                 )
                 continue
+            link = _symlink_component(SITE, expected_path)
+            if link is not None:
+                errors.append(
+                    f"vendored file site/{expected_path} is under symlinked path site/{link}"
+                )
+                continue
             local = SITE / expected_path
-            if local.is_symlink() or not local.is_file():
+            if not local.is_file():
                 errors.append(f"missing vendored file site/{expected_path} (from {name}:{upstream})")
                 continue
             try:
@@ -161,9 +169,22 @@ def _load_manifest_for_update() -> dict:
         return {"sources": {}}
     if MANIFEST.is_symlink() or not MANIFEST.is_file():
         raise SystemExit("site/VENDORED.json is not a regular file")
+    if MANIFEST.stat().st_nlink > 1:
+        raise SystemExit("site/VENDORED.json is hard-linked")
+
+    def object_without_duplicates(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"duplicate key {key!r}")
+            obj[key] = value
+        return obj
+
     try:
-        manifest = json.loads(MANIFEST.read_text())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        manifest = json.loads(
+            MANIFEST.read_text(), object_pairs_hook=object_without_duplicates
+        )
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise SystemExit(f"cannot read site/VENDORED.json: {exc}") from exc
     if not isinstance(manifest, dict) or not isinstance(manifest.get("sources", {}), dict):
         raise SystemExit("site/VENDORED.json must contain a sources object")
@@ -177,6 +198,14 @@ def vendor(checkouts: dict[str, Path]) -> dict:
     # were. The manifest records a commit, so the vendored paths in the
     # checkout must be clean: dirty bytes are not bytes that commit
     # contains. Symlinks are refused on both sides rather than followed.
+    # The copied bytes come from the git object at HEAD, not the working
+    # file, so line-ending conversion and clean filters in the checkout
+    # cannot put bytes in site/ that the recorded commit does not hold.
+    # Index flags that hide working-file edits from git status
+    # (assume-unchanged, skip-worktree) are refused by name, so an edit
+    # is not silently left behind either.
+    if SITE.is_symlink():
+        raise SystemExit("site is a symlink")
     manifest = _load_manifest_for_update()
     staged = []  # (destination, bytes)
     records = {}
@@ -196,6 +225,10 @@ def vendor(checkouts: dict[str, Path]) -> dict:
                 ["git", "-C", str(checkout), "status", "--porcelain", "--", *spec["files"]],
                 stderr=subprocess.DEVNULL,
             ).decode()
+            index_flags = subprocess.check_output(
+                ["git", "-C", str(checkout), "ls-files", "-v", "-z", "--", *spec["files"]],
+                stderr=subprocess.DEVNULL,
+            ).decode()
         except (OSError, subprocess.CalledProcessError) as exc:
             raise SystemExit(f"{name}: cannot read git state in {checkout}: {exc}") from exc
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
@@ -205,6 +238,16 @@ def vendor(checkouts: dict[str, Path]) -> dict:
             raise SystemExit(
                 f"{name}: vendored paths are not clean in {checkout}: {dirty}; "
                 "commit or restore them first"
+            )
+        hidden = [
+            entry[2:]
+            for entry in index_flags.split("\0")
+            if entry and entry[0] != "H"
+        ]
+        if hidden:
+            raise SystemExit(
+                f"{name}: vendored paths carry index flags in {checkout}: "
+                f"{', '.join(hidden)}; clear assume-unchanged or skip-worktree first"
             )
         files = {}
         for upstream, local in spec["files"].items():
@@ -220,10 +263,28 @@ def vendor(checkouts: dict[str, Path]) -> dict:
             dst = SITE / local
             if dst.exists() and not dst.is_file():
                 raise SystemExit(f"site/{local} exists and is not a file")
+            if dst.exists() and dst.stat().st_nlink > 1:
+                raise SystemExit(f"site/{local} is hard-linked")
             try:
-                data = src.read_bytes()
-            except OSError as exc:
-                raise SystemExit(f"{name}: cannot read {upstream} in {checkout}: {exc}") from exc
+                tree = subprocess.check_output(
+                    ["git", "-C", str(checkout), "ls-tree", "-z", "HEAD", "--", upstream],
+                    stderr=subprocess.DEVNULL,
+                ).decode()
+                entry = tree.rstrip("\0")
+                meta, _, _ = entry.partition("\t")
+                parts = meta.split()
+                if len(parts) != 3 or parts[1] != "blob" or parts[0] not in ("100644", "100755"):
+                    raise SystemExit(
+                        f"{name}: {upstream} is not a regular file at HEAD in {checkout}"
+                    )
+                data = subprocess.check_output(
+                    ["git", "-C", str(checkout), "cat-file", "blob", parts[2]],
+                    stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.CalledProcessError) as exc:
+                raise SystemExit(
+                    f"{name}: cannot read {upstream} at HEAD in {checkout}: {exc}"
+                ) from exc
             staged.append((dst, data))
             files[upstream] = {"path": local, "sha256": hashlib.sha256(data).hexdigest()}
         records[name] = {"repository": spec["repository"], "commit": commit, "files": files}
