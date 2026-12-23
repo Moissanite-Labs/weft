@@ -11,8 +11,10 @@ Exit status: 0 when the tree is clean, 1 when a research path is tracked here.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,18 +50,45 @@ def tracked_files(root: Path = ROOT) -> list[str]:
     return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
+def _clean(component: str) -> str:
+    # One directory name, read the way a reader or another system reads it.
+    # NFKC folds fullwidth letters to plain ones and a non-breaking space to
+    # a space. Format characters (zero-width space, byte order mark, bidi
+    # controls, soft hyphen) render as nothing in a file list, so they go.
+    # A trailing space or dot is stripped by Windows on checkout, so
+    # "experiments " and "experiments." land as experiments/ there.
+    text = unicodedata.normalize("NFKC", component)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return text.lower().strip().rstrip(" .")
+
+
+def _components(path: str) -> tuple[str, ...]:
+    # A backslash is a separator on a Windows checkout, so a tracked name
+    # like "notes\idea.md" is a notes directory there. Empty parts and "."
+    # carry no directory.
+    parts = (_clean(part) for part in re.split(r"[/\\]", path))
+    return tuple(part for part in parts if part and part != ".")
+
+
+_RESEARCH_PARTS = tuple(tuple(d.strip("/").split("/")) for d in RESEARCH_DIRS)
+_DESIGN_NOTES_PARTS = tuple(DESIGN_NOTES_DIR.strip("/").split("/"))
+
+
 def misplaced(paths: list[str]) -> list[str]:
     bad = []
     for path in paths:
         # Git paths are case sensitive, so Experiments/ is a new directory
         # that the exact lowercase prefixes would miss. A symlink or a
-        # submodule named experiments is listed with no trailing slash.
-        folded = path.casefold()
-        if any(folded == d[:-1] or folded.startswith(d) for d in RESEARCH_DIRS):
+        # submodule named experiments is listed with no trailing slash, and
+        # the part match below covers that bare name as well. Cleaning each
+        # part also catches the same name with a trailing space or dot, an
+        # invisible character, fullwidth letters, or a backslash separator.
+        parts = _components(path)
+        if any(parts[: len(d)] == d for d in _RESEARCH_PARTS):
             bad.append(path)
-        elif (
-            folded == DESIGN_NOTES_DIR[:-1] or folded.startswith(DESIGN_NOTES_DIR)
-        ) and path not in KEPT_DESIGN_NOTES:
+        elif parts[: len(_DESIGN_NOTES_PARTS)] == _DESIGN_NOTES_PARTS and (
+            path not in KEPT_DESIGN_NOTES
+        ):
             bad.append(path)
     return sorted(bad)
 
