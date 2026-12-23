@@ -103,6 +103,11 @@ def load_yaml_no_duplicates(text: str):
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 VERSION_RE = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\Z")
 COMMIT_RE = re.compile(r"[0-9a-f]{7,40}\Z")
+# A DOI as written in front matter and BibTeX: the 10. prefix, a registrant
+# code, a slash, and a suffix with no space, brace, quote, angle bracket,
+# or backslash. The resolver form (https://doi.org/...) is not accepted,
+# so one paper cannot carry two spellings of the same DOI.
+DOI_RE = re.compile(r"10\.\d{4,9}/[^\s{}\"<>\x5c]+\Z")
 
 
 def load_paper(directory: Path) -> dict:
@@ -122,7 +127,7 @@ def load_paper(directory: Path) -> dict:
             raise SystemExit(f"{directory}/paper.md: front matter needs '{key}'")
     # A misspelled key such as keyword: would otherwise load and be dropped
     # from the page without a word.
-    for key in sorted(set(meta) - set(required) - {"keywords"}, key=repr):
+    for key in sorted(set(meta) - set(required) - {"keywords", "doi"}, key=repr):
         raise SystemExit(f"{directory}/paper.md: front matter has unknown field '{key}'")
 
     def fail(key: str, want: str) -> None:
@@ -156,6 +161,8 @@ def load_paper(directory: Path) -> dict:
             not isinstance(meta["keywords"], list)
             or any(not isinstance(k, str) or not k.strip() for k in meta["keywords"])):
         fail("keywords", "a list of non-empty strings")
+    if "doi" in meta and (not isinstance(meta["doi"], str) or not DOI_RE.match(meta["doi"])):
+        fail("doi", 'a DOI such as "10.5281/zenodo.1234567", without the resolver prefix')
     if "keywords" in meta:
         stripped = [k.strip() for k in meta["keywords"]]
         if len(set(stripped)) != len(stripped):
@@ -272,7 +279,8 @@ def bibtex(p: dict) -> str:
         f"  year        = {{{date.year}}},\n"
         f"  month       = {date.strftime('%b').lower()},\n"
         f"  note        = {{Version {p['version']}}},\n"
-        f"  url         = {{https://w3ft.org/papers/{p['slug']}/}}\n"
+        + (f"  doi         = {{{p['doi']}}},\n" if p.get("doi") else "")
+        + f"  url         = {{https://w3ft.org/papers/{p['slug']}/}}\n"
         f"}}"
     )
     return html.escape(entry)

@@ -108,6 +108,34 @@ class LoadPaperTest(unittest.TestCase):
             text=paper_text(extra="keywords: [alpha, beta]\n")))
         self.assertEqual(meta["keywords"], ["alpha", "beta"])
 
+    def test_doi_is_optional_checked_and_reaches_the_bibtex(self):
+        meta = bp.load_paper(self.write_paper(
+            text=paper_text(extra='doi: "10.5281/zenodo.1234567"\n')))
+        self.assertEqual(meta["doi"], "10.5281/zenodo.1234567")
+        self.assertIn("doi         = {10.5281/zenodo.1234567},", bp.bibtex(meta))
+        plain = bp.load_paper(self.write_paper("10-test"))
+        self.assertNotIn("doi", bp.bibtex(plain))
+        for doi in ('"https://doi.org/10.5281/zenodo.1234567"', '"10.5281/zenodo. 123"',
+                    '"10.5281"', '""', "1234567", '"10.5281/zenodo.{123}"'):
+            with self.subTest(doi=doi):
+                directory = self.write_paper(text=paper_text(extra=f"doi: {doi}\n"))
+                with self.assertRaises(SystemExit):
+                    bp.load_paper(directory)
+
+    def test_doi_bibtex_reaches_site_and_print_templates(self):
+        # Releasing step 5 rests on this: a doi rebuild changes the PDF as
+        # well as the page, because both templates carry the BibTeX. If a
+        # site-only citation field replaces this, update that step too.
+        for name in ("site-paper.html", "print-paper.html"):
+            with self.subTest(template=name):
+                text = (bp.TEMPLATES / name).read_text(encoding="utf-8")
+                self.assertEqual(text.count("{{bibtex}}"), 1)
+        plain = bp.load_paper(self.write_paper())
+        with_doi = bp.load_paper(self.write_paper(
+            "10-test", text=paper_text(extra='doi: "10.5281/zenodo.1234567"\n')))
+        self.assertEqual(bp.pdf_name(plain), bp.pdf_name(with_doi))
+        self.assertNotEqual(plain["source_sha256"], with_doi["source_sha256"])
+
     def test_front_matter_must_be_a_mapping(self):
         for text in ("---\n\n---\nBody.\n", "---\njust a string\n---\nBody.\n",
                      "---\n- title\n---\nBody.\n"):
