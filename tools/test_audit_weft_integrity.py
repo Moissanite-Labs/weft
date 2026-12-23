@@ -297,5 +297,106 @@ class TestJsonShapeBoundary(unittest.TestCase):
         self.assertEqual(res, {"ok": False, "reason": "verdict_paths_malformed"})
 
 
+class TestStringLeavesAndBaselineCopy(unittest.TestCase):
+    def test_string_only_hash_only_is_caught(self) -> None:
+        cert = _seal({"verdict": "holds", "witness": "abc"})
+        res = probe_json_certificate_tamper_in_memory(cert, _lazy_hash_only_verifier)
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["reason"], "rehashed_semantic_tamper_accepted")
+        self.assertIn(["verdict"], res["mutated_paths"])
+        self.assertIn(["witness"], res["mutated_paths"])
+
+    def test_named_string_verdict_must_be_enforced(self) -> None:
+        cert = _seal({"verdict": "holds", "bound": 3})
+
+        def checks_bound(candidate: dict) -> bool:
+            return _lazy_hash_only_verifier(candidate) and candidate.get("bound") == 3
+
+        res = probe_json_certificate_tamper_in_memory(
+            cert, checks_bound, verdict_paths=[["verdict"]]
+        )
+        self.assertEqual(
+            res,
+            {
+                "ok": False,
+                "reason": "rehashed_semantic_tamper_accepted",
+                "mutated_path": ["verdict"],
+            },
+        )
+
+        def checks_verdict(candidate: dict) -> bool:
+            return _lazy_hash_only_verifier(candidate) and candidate.get("verdict") == "holds"
+
+        res = probe_json_certificate_tamper_in_memory(
+            cert, checks_verdict, verdict_paths=[["verdict"]]
+        )
+        self.assertTrue(res["ok"], res)
+
+    def test_empty_string_leaf_is_mutated(self) -> None:
+        cert = _seal({"verdict": ""})
+        res = probe_json_certificate_tamper_in_memory(cert, _lazy_hash_only_verifier)
+        self.assertEqual(res["reason"], "rehashed_semantic_tamper_accepted")
+        self.assertEqual(res["mutated_paths"], [["verdict"]])
+
+    def test_digest_is_not_a_verdict_path(self) -> None:
+        res = probe_json_certificate_tamper_in_memory(
+            _sample_cert(),
+            _strict_verifier,
+            verdict_paths=[["certificate_sha256"]],
+        )
+        self.assertEqual(
+            res,
+            {
+                "ok": False,
+                "reason": "verdict_path_not_mutable",
+                "mutated_path": ["certificate_sha256"],
+            },
+        )
+
+    def test_baseline_call_cannot_rewrite_the_certificate(self) -> None:
+        cert = _seal({"claim_ok": True})
+        before = dict(cert)
+
+        def mutating(candidate: dict) -> bool:
+            if (
+                "seen" not in candidate
+                and candidate.get("claim_ok") is True
+                and _lazy_hash_only_verifier(candidate)
+            ):
+                candidate["seen"] = 1
+                candidate["claim_ok"] = False
+                return True
+            return _strict_verifier(candidate)
+
+        res = probe_json_certificate_tamper_in_memory(cert, mutating)
+        self.assertEqual(cert, before)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["rejected_path"], ["claim_ok"])
+
+    def test_lone_surrogate_is_outside_the_json_shape(self) -> None:
+        for obj in ({"note": "\ud800"}, {"\ud800": 1}, {"xs": ["\udfff"]}):
+            with self.subTest(obj=repr(obj)):
+                with self.assertRaises(ValueError):
+                    canonical_json_sha256(obj)
+        cert = {"claim_ok": True, "note": "\ud800", "certificate_sha256": "0" * 64}
+        res = probe_json_certificate_tamper_in_memory(cert, lambda c: True)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["reason"], "certificate_not_json")
+
+    def test_deep_nesting_returns_a_reason(self) -> None:
+        cert: dict = {"claim_ok": True}
+        cur = cert
+        for _ in range(2000):
+            cur["x"] = {}
+            cur = cur["x"]
+        cert["certificate_sha256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            canonical_json_sha256(cert)
+        res = probe_json_certificate_tamper_in_memory(cert, lambda c: True)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["reason"], "certificate_not_json")
+
+
+
 if __name__ == "__main__":
     unittest.main()

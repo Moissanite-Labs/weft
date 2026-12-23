@@ -116,22 +116,40 @@ def split_markdown_table_row_pipe_safe(line: str) -> List[str]:
     return cells
 
 
-def _json_shape_error(value: Any, path: str = "certificate") -> Optional[str]:
+MAX_JSON_DEPTH = 512
+
+
+def _has_lone_surrogate(text: str) -> bool:
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+
+
+def _json_shape_error(value: Any, path: str = "certificate", depth: int = 0) -> Optional[str]:
     """First place `value` falls outside the JSON shape, or None.
 
     The shape is None, bool, int, finite float, string, list, and dict
-    with string keys, at any depth. A tuple, a set, an int key, or a
-    non-finite float would be converted or dropped by a JSON round trip,
-    so two different objects could share one digest, or the hashed bytes
-    would hold a literal that is not JSON.
+    with string keys, nested at most MAX_JSON_DEPTH levels. A tuple, a
+    set, an int key, or a non-finite float would be converted or dropped
+    by a JSON round trip, so two different objects could share one
+    digest, or the hashed bytes would hold a literal that is not JSON.
+    A lone surrogate, which `json.loads` makes from a `"\\ud800"`
+    escape, cannot be encoded as UTF-8, so it is outside the shape too.
+    Nesting past the limit is outside the shape, so a deep object gets
+    an error here instead of a RecursionError from the walk or the
+    encoder.
     """
-    if value is None or isinstance(value, (bool, int, str)):
+    if depth > MAX_JSON_DEPTH:
+        return f"{path} is nested deeper than {MAX_JSON_DEPTH} levels"
+    if value is None or isinstance(value, (bool, int)):
+        return None
+    if isinstance(value, str):
+        if _has_lone_surrogate(value):
+            return f"{path} holds a lone surrogate, which UTF-8 cannot carry"
         return None
     if isinstance(value, float):
         return None if math.isfinite(value) else f"{path} is not a finite number"
     if isinstance(value, list):
         for idx, item in enumerate(value):
-            error = _json_shape_error(item, f"{path}[{idx}]")
+            error = _json_shape_error(item, f"{path}[{idx}]", depth + 1)
             if error is not None:
                 return error
         return None
@@ -139,7 +157,9 @@ def _json_shape_error(value: Any, path: str = "certificate") -> Optional[str]:
         for key, item in value.items():
             if not isinstance(key, str):
                 return f"{path} has a non-string key {key!r}"
-            error = _json_shape_error(item, f"{path}[{key!r}]")
+            if _has_lone_surrogate(key):
+                return f"{path} has a key holding a lone surrogate, which UTF-8 cannot carry"
+            error = _json_shape_error(item, f"{path}[{key!r}]", depth + 1)
             if error is not None:
                 return error
         return None
@@ -163,7 +183,7 @@ Path = List[Any]
 
 # Field names that read as a conclusion rather than an input. Only used to order
 # the probe-2 mutations so verdicts are tried first; every leaf is still tried.
-_VERDICT_TOKENS = ("ok", "valid", "verified", "holds", "claim", "feasible", "pass", "accept", "certif")
+_VERDICT_TOKENS = ("ok", "valid", "verified", "verdict", "holds", "claim", "feasible", "pass", "accept", "certif")
 _BOUND_TOKENS = ("eps_star", "bound", "flow", "score", "deficit", "commits", "max", "min")
 _RATIONAL_RE = re.compile(r"-?\d+/\d+")
 MAX_PROBE2_MUTATIONS = 512
@@ -180,6 +200,17 @@ def _is_rational(value: Any) -> bool:
     return int(value.split("/")[1]) != 0
 
 
+def _is_zero_denominator_rational(value: Any) -> bool:
+    """True for a `num/0` string. Mutating it as a plain string would
+    make it malformed, and a verifier that only rejects a zero
+    denominator would pass as if it checked the witness."""
+    return (
+        isinstance(value, str)
+        and _RATIONAL_RE.fullmatch(value) is not None
+        and int(value.split("/")[1]) == 0
+    )
+
+
 def _mutable_leaves(node: Any, path: Path, out: List[Path]) -> None:
     if isinstance(node, dict):
         for k in sorted(node.keys(), key=str):
@@ -189,7 +220,7 @@ def _mutable_leaves(node: Any, path: Path, out: List[Path]) -> None:
             _mutable_leaves(item, path + [idx], out)
     elif isinstance(node, bool) or isinstance(node, int) or isinstance(node, float):
         out.append(path)
-    elif _is_rational(node):
+    elif isinstance(node, str) and not _is_zero_denominator_rational(node):
         out.append(path)
 
 
@@ -229,6 +260,11 @@ def _mutate_leaf(obj: Any, path: Path) -> bool:
     elif _is_rational(v):
         num_s, den_s = v.split("/")
         parent[key] = f"{int(num_s) + 1}/{den_s}"
+    elif isinstance(v, str) and not _is_zero_denominator_rational(v):
+        if v == "":
+            parent[key] = "x"
+        else:
+            parent[key] = v[:-1] + ("y" if v[-1] == "x" else "x")
     else:
         return False
     return True
@@ -255,8 +291,9 @@ def probe_json_certificate_tamper_in_memory(
       - Probe 1 (Hash flip). Flips nibble 0 of `digest_key` without changing the body.
         A missing, empty or non-string digest returns a reason instead of raising.
       - Probe 2 (Re-hashed semantic leaf mutation). Walks every boolean, integer,
-        float and `num/den` leaf, nested objects and lists included, mutates one leaf
-        at a time and recomputes `digest_key` validly.
+        float and string leaf, nested objects and lists included, mutates one leaf
+        at a time and recomputes `digest_key` validly. A `num/den` string mutates
+        as a rational. Any other string changes its last character.
 
     Without `verdict_paths`, probe 2 fails with `rehashed_semantic_tamper_accepted`
     only when the verifier accepts every single-leaf mutation, so the field the
@@ -296,7 +333,10 @@ def probe_json_certificate_tamper_in_memory(
     shape_error = _json_shape_error(cert_obj)
     if shape_error is not None:
         return {"ok": False, "reason": "certificate_not_json", "detail": shape_error}
-    if not _accepts(verifier_fn, cert_obj):
+    # The baseline call gets a copy, like the tamper calls. A verifier
+    # that writes into the object it is handed must not rewrite the
+    # caller's certificate or plant a field for probe 2 to reject.
+    if not _accepts(verifier_fn, json.loads(json.dumps(cert_obj))):
         return {"ok": False, "reason": "baseline_certificate_rejected"}
 
     # Probe 1: Outer hash nibble flip
@@ -325,6 +365,10 @@ def probe_json_certificate_tamper_in_memory(
     if verdict_paths is not None:
         for path in verdict_paths:
             path = list(path)
+            if path == [digest_key]:
+                # Mutating the digest and then recomputing it erases the
+                # mutation. The digest is probe 1's field, not a verdict.
+                return {"ok": False, "reason": "verdict_path_not_mutable", "mutated_path": path}
             try:
                 t_sem = tamper(path)
             except (KeyError, IndexError, TypeError):
