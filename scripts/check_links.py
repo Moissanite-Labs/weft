@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Check repo-relative links in README.md and site/ files.
 
-Reads every link in README.md and in site/**/*.html and site/**/*.md,
-keeps the ones that point at a path inside this repo, and fails when a
-target file or directory is missing. External links (http, GitHub, w3ft.org),
-page anchors, mailto links, and localhost links are skipped: this check
-covers repo paths only, so it needs no network and no login.
+Reads every link in README.md and in site/**/*.html, site/**/*.md and
+site/**/*.css, keeps the ones that point at a path inside this repo, and
+fails when a target file or directory is missing. A target with a scheme
+(http:, mailto:, blob:, and the rest), a protocol-relative target, and a
+page anchor are skipped: this check covers repo paths only, so it needs
+no network and no login.
 
 A path that starts with / is read from the site root (site/) when the
 source file is under site/, and from the repo root otherwise. A relative
@@ -29,23 +30,27 @@ import urllib.parse
 # carry one level of balanced parentheses, as in docs/a(1).md.
 _TARGET = r"<[^>\s]+>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*"
 _TITLE = r"""(?:"[^"]*"|'[^']*'|\([^)]*\))"""
+# Link text may hold one level of nested brackets and may wrap over a
+# line, and the title may sit on the line after the target. A blank line
+# ends the text, so two paragraphs cannot join into one link.
+_TEXT = r"(?:[^\[\]\\]|\\.|\[[^\]]*\]|\n(?![ \t]*\n))*"
 MARKDOWN_LINK = re.compile(
-    r"\[[^\]]*\]\(\s*(" + _TARGET + r")(?:\s+" + _TITLE + r")?\s*\)"
+    r"\[" + _TEXT + r"\]\(\s*(" + _TARGET + r")(?:\s+" + _TITLE + r")?\s*\)"
 )
 # Reference definition: [label]: target, with an optional title.
 MARKDOWN_REFERENCE = re.compile(
     r"^[ ]{0,3}\[(?!\^)[^\]]+\]:\s*(" + _TARGET + r")(?:\s+" + _TITLE + r")?\s*$"
 )
-# Schemes and hosts this check does not follow.
-SKIP_PREFIXES = (
-    "http://",
-    "https://",
-    "//",
-    "mailto:",
-    "tel:",
-    "data:",
-    "javascript:",
-    "ftp://",
+# Any scheme (http:, mailto:, blob:, sms:, file:, ...) is not a repo
+# path. A colon after a slash, as in docs/a:b.md, is not a scheme.
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+# url(...) and @import "..." in CSS, a <style> element, or a style
+# attribute. The @import url(...) form is caught by the url rule.
+CSS_URL = re.compile(
+    r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)""", re.IGNORECASE
+)
+CSS_IMPORT = re.compile(
+    r"""@import\s+(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE
 )
 
 
@@ -57,7 +62,7 @@ def is_checked_target(target):
     if target.startswith(("#", "?")):
         # An anchor or a query alone points at the current page.
         return False
-    if target.lower().startswith(SKIP_PREFIXES):
+    if target.startswith("//") or SCHEME.match(target):
         return False
     return True
 
@@ -99,20 +104,24 @@ def blank_markdown_code(text):
     remain keep their numbers.
     """
     lines = text.split("\n")
-    fence = None
+    fence = None  # (marker character, run length) of the open fence
     for i, line in enumerate(lines):
-        stripped = line.lstrip()
-        marker = None
-        for ch in ("`", "~"):
-            if stripped.startswith(ch * 3):
-                marker = ch
-                break
-        if fence is None and marker:
-            fence = marker
+        # A fence is indented at most three spaces. It closes only on a
+        # run of the same character at least as long as the opening run,
+        # so a ``` line inside a ```` block is content, not the close.
+        match = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence is None:
+            if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+                fence = (match.group(1)[0], len(match.group(1)))
+                lines[i] = " " * len(line)
+        else:
             lines[i] = " " * len(line)
-        elif fence is not None:
-            lines[i] = " " * len(line)
-            if marker == fence:
+            if (
+                match
+                and match.group(1)[0] == fence[0]
+                and len(match.group(1)) >= fence[1]
+                and not match.group(2).strip()
+            ):
                 fence = None
     text = "\n".join(lines)
     return re.sub(
@@ -135,42 +144,87 @@ def strip_suffix(target):
     return target.split("#", 1)[0].split("?", 1)[0]
 
 
+def css_links(text, first_line=1):
+    """Return (line, target) pairs for url(...) and @import in CSS text.
+
+    Comments are blanked first, keeping line numbers, so a url(...) in a
+    comment is not read as a reference the browser loads.
+    """
+    text = re.sub(
+        r"/\*.*?\*/",
+        lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0)),
+        text,
+        flags=re.DOTALL,
+    )
+    found = []
+    for pattern in (CSS_URL, CSS_IMPORT):
+        for match in pattern.finditer(text):
+            target = next(g for g in match.groups() if g is not None).strip()
+            if target:
+                line = first_line + text.count("\n", 0, match.start())
+                found.append((line, target))
+    return found
+
+
 class LinkFinder(html.parser.HTMLParser):
-    """Collects href/src/srcset values from an HTML file."""
+    """Collects link-bearing attribute values from an HTML file."""
+
+    # href, src and poster, plus the other attributes a browser follows
+    # or loads: a form action, an object data, and a cite on a quote.
+    ATTRS = ("href", "src", "poster", "action", "data", "cite")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.links = []
+        self.in_style = False
 
     def handle_starttag(self, tag, attrs):
+        if tag == "style":
+            self.in_style = True
         for name, value in attrs:
-            if name in ("href", "src", "poster") and value and value.strip():
+            if name in self.ATTRS and value and value.strip():
                 self.links.append((self.getpos()[0], value.strip()))
             elif name == "srcset" and value:
                 for url in srcset_urls(value):
                     self.links.append((self.getpos()[0], url))
+            elif name == "style" and value:
+                self.links.extend(css_links(value, self.getpos()[0]))
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.links.extend(css_links(data, self.getpos()[0]))
 
 
 def links_in_file(path, relpath):
-    """Return (line, target) pairs found in one Markdown or HTML file."""
+    """Return (line, target) pairs found in one Markdown, HTML or CSS file."""
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     found = []
+    if relpath.lower().endswith(".css"):
+        return css_links(text)
     if relpath.lower().endswith(".md"):
         text = blank_markdown_code(text)
+        for match in MARKDOWN_LINK.finditer(text):
+            # An escaped opening bracket is text, not a link. An even
+            # run of backslashes escapes itself and leaves the link.
+            backslashes = len(text[: match.start()]) - len(
+                text[: match.start()].rstrip("\\")
+            )
+            if backslashes % 2:
+                continue
+            lineno = text.count("\n", 0, match.start()) + 1
+            found.append((lineno, _bare_target(match.group(1))))
         for lineno, line in enumerate(text.splitlines(), 1):
-            for match in MARKDOWN_LINK.finditer(line):
-                found.append((lineno, _bare_target(match.group(1))))
             reference = MARKDOWN_REFERENCE.match(line)
             if reference:
                 found.append((lineno, _bare_target(reference.group(1))))
-        parser = LinkFinder()
-        parser.feed(text)
-        found.extend(parser.links)
-    else:
-        parser = LinkFinder()
-        parser.feed(text)
-        found.extend(parser.links)
+    parser = LinkFinder()
+    parser.feed(text)
+    found.extend(parser.links)
     return found
 
 
@@ -218,7 +272,7 @@ def scan(root):
     if os.path.isdir(site_dir):
         for dirpath, _dirnames, filenames in os.walk(site_dir):
             for name in sorted(filenames):
-                if name.lower().endswith((".html", ".htm", ".md")):
+                if name.lower().endswith((".html", ".htm", ".md", ".css")):
                     sources.append(os.path.join(dirpath, name))
     else:
         checked += 1

@@ -255,6 +255,93 @@ class CheckLinksTest(unittest.TestCase):
         self.assertEqual(checked, 1)
         self.assertEqual(missing, [("site/index.html", 1, "missing.png")])
 
+    def test_html_action_data_and_cite_are_checked(self):
+        root = make_tree({
+            "README.md": "",
+            "site/index.html": (
+                '<form action="missing.html"></form>\n'
+                '<object data="missing.pdf"></object>\n'
+                '<blockquote cite="missing2.html">x</blockquote>\n'
+            ),
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 3)
+        self.assertEqual([target for _f, _l, target in missing],
+                         ["missing.html", "missing.pdf", "missing2.html"])
+
+    def test_style_element_and_attribute_urls_are_checked(self):
+        root = make_tree({
+            "README.md": "",
+            "site/index.html": (
+                "<style>@import \"missing.css\";"
+                "a{background:url(missing.png)}</style>\n"
+                '<div style="background:url(missing2.png)"></div>\n'
+            ),
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 3)
+        self.assertEqual(sorted(target for _f, _l, target in missing),
+                         ["missing.css", "missing.png", "missing2.png"])
+
+    def test_site_css_files_are_scanned(self):
+        root = make_tree({
+            "README.md": "",
+            "site/assets/css/site.css": (
+                "/* url(commented.png) */\n"
+                "@font-face{src:url(/assets/fonts/missing.woff2)}\n"
+                '@import "also-missing.css";\n'
+            ),
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 2)
+        self.assertEqual(missing, [
+            ("site/assets/css/site.css", 2, "/assets/fonts/missing.woff2"),
+            ("site/assets/css/site.css", 3, "also-missing.css"),
+        ])
+
+    def test_markdown_nested_and_wrapped_links_are_checked(self):
+        root = make_tree({
+            "README.md": (
+                "[a [b]](docs/missing.md)\n"
+                "[wrapped\ntext](docs/also-missing.md)\n"
+                '[titled](docs/third.md\n "Title")\n'
+            ),
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 3)
+        self.assertEqual([target for _f, _l, target in missing],
+                         ["docs/missing.md", "docs/also-missing.md",
+                          "docs/third.md"])
+
+    def test_any_scheme_is_skipped_but_a_colon_in_a_path_is_not(self):
+        root = make_tree({
+            "README.md": (
+                "[a](blob:https://example.com/123)\n"
+                "[b](sms:+123)\n"
+                "[c](file:///etc/passwd)\n"
+                "[d](docs/a:b.md)\n"
+            ),
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 1)
+        self.assertEqual(missing, [("README.md", 4, "docs/a:b.md")])
+
+    def test_long_fence_and_escaped_bracket_are_not_links(self):
+        root = make_tree({
+            "README.md": (
+                "````\n"
+                "```\n"
+                "[x](missing.md)\n"
+                "````\n"
+                "\\[not a link](also-missing.md)\n"
+                "[real](docs/a.md)\n"
+            ),
+            "docs/a.md": "a\n",
+        })
+        checked, missing = check_links.scan(root)
+        self.assertEqual(checked, 1)
+        self.assertEqual(missing, [])
+
 
 if __name__ == "__main__":
     unittest.main()
