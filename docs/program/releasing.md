@@ -41,12 +41,29 @@ archived: it holds raw session transcripts. To leave a path out of future archiv
    This writes one JSON file per paper (title, abstract, version, date, keywords, licence, and links to the w3ft.org
    page, the commit the paper describes and the software record). `_file` names the PDF to upload. Use it with the
    Zenodo API, or copy the fields into the upload form. The output is not committed.
-5. **Upload Papers 0, 1 and 2** as *Publication → Preprint* under CC BY 4.0, one record each. Check the preview, then
+5. **Decide where each paper DOI appears, then upload Papers 0, 1 and 2.** The BibTeX sits in both templates:
+   `papers/templates/site-paper.html` and `papers/templates/print-paper.html` each hold one `{{bibtex}}`, and
+   `common_fields()` feeds both. So a `doi:` field plus a rebuild changes the printed PDF, not only the web page.
+   The papers owner picks one route before any upload or rebuild:
+
+   - **DOI inside the PDF.** Reserve the edition DOI in the Zenodo draft before rendering
+     (https://help.zenodo.org/docs/deposit/describe-records/reserve-doi/). Put that DOI in the front matter,
+     build the chosen edition, and hash-match the exact hosted and uploaded file before publishing. The deposited
+     file, the hosted file, and the paper source must describe the same edition.
+   - **The current edition stays frozen.** Do not add `doi:` and rebuild at the same `version`. The PDF name comes
+     from the version, so the rebuild overwrites the current filenames with different bytes from the deposited
+     edition. `--no-pdf` does not avoid this: the front matter change moves the paper source hash, the carried
+     manifest entry keeps the old hash, and `--check` then fails. Put the DOI in a site-only citation field
+     instead and leave the PDF untouched. That field does not exist yet. A regenerated paper belongs under a new
+     edition label.
+
+   Then upload each paper as *Publication → Preprint* under CC BY 4.0, one record each. Check the preview, then
    publish.
-6. **Record the DOIs in the repository** in a pull request: add `doi:` to each paper's front matter, as a bare DOI such as
-   `10.5281/zenodo.1234567` without the resolver prefix, and rebuild with `scripts/build_papers.py` so the
-   BibTeX on each paper page shows it; add the software DOI badge to `README.md` and
-   `doi:` to `CITATION.cff`.
+6. **Record the DOIs in the repository** in a pull request, by the route chosen in step 5. On the DOI-inside-the-PDF
+   route, `doi:` in each paper's front matter is a bare DOI such as `10.5281/zenodo.1234567`, without the resolver
+   prefix, and the rebuild in step 5 is the edition that gets deposited. On the frozen route, no `doi:` rebuild
+   happens at the current version. Either way, add the software DOI badge to `README.md` and `doi:` to
+   `CITATION.cff`.
 
 ## Later versions
 
