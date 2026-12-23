@@ -111,13 +111,14 @@ function hookWorld(failDevice = "") {
         after: (o) => overlays.push(o),
       };
     }
-    configure() {}
+    configure(cfg) { if (cfg && cfg.bad) throw new Error("bad configure"); }
     getCurrentTexture() { return "original"; }
   }
   const device = (name) => ({
     name,
     created: [],
     createTexture(o) {
+      if (this.failCreate) throw new Error("create failed");
       const tex = {
         format: o.format, width: o.size[0], height: o.size[1], device: name,
         destroyed: false, destroy() { this.destroyed = true; },
@@ -126,9 +127,10 @@ function hookWorld(failDevice = "") {
       return tex;
     },
     createBuffer(o) {
+      const dev = this;
       const buf = {
         size: o.size, unmapped: false, destroyed: false,
-        mapAsync: async () => { if (name === failDevice) throw new Error("map failed"); },
+        mapAsync: async () => { if (name === failDevice || dev.failMap) throw new Error("map failed"); },
         getMappedRange: () => new ArrayBuffer(o.size),
         unmap() { this.unmapped = true; },
         destroy() { this.destroyed = true; },
@@ -376,5 +378,129 @@ describe("playwrightMissingMessage", () => {
     const other = new Error("Cannot find module 'left-pad'");
     other.code = "MODULE_NOT_FOUND";
     assert.equal(playwrightMissingMessage(other), null);
+  });
+});
+
+describe("hook state after failures", () => {
+  it("a configure that throws leaves no cached config", () => {
+    const { Ctx, device } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    assert.throws(
+      () => ctx.configure({ device: device("d"), format: "rgba8unorm", usage: 1, bad: true }),
+      /bad configure/);
+    assert.equal(ctx.getCurrentTexture(), "original");
+  });
+
+  it("a failed replacement keeps the old texture usable", () => {
+    const { Ctx, device } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    const d = device("d");
+    ctx.configure({ device: d, format: "rgba8unorm", usage: 1 });
+    const first = ctx.getCurrentTexture();
+    ctx.canvas.width = 8;
+    d.failCreate = true;
+    assert.throws(() => ctx.getCurrentTexture(), /create failed/);
+    assert.equal(first.destroyed, false);
+    ctx.canvas.width = 4;
+    d.failCreate = false;
+    assert.equal(ctx.getCurrentTexture(), first);
+  });
+
+  it("a 16-bit float canvas fails by format instead of painting wrong colours", async () => {
+    const { Ctx, device, overlays, window } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    ctx.configure({ device: device("d"), format: "rgba16float", usage: 1 });
+    ctx.getCurrentTexture();
+    const result = await window.__snap();
+    assert.equal(result.painted, 0);
+    assert.deepEqual([...result.failures], ["unsupported canvas format for readback: rgba16float"]);
+    assert.equal(overlays.length, 0);
+  });
+
+  it("an srgb 8-bit canvas still paints", async () => {
+    const { Ctx, device, window } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    ctx.configure({ device: device("d"), format: "bgra8unorm-srgb", usage: 1 });
+    ctx.getCurrentTexture();
+    const result = await window.__snap();
+    assert.equal(result.painted, 1);
+    assert.deepEqual([...result.failures], []);
+  });
+
+  it("a failed second snap removes the stale overlay", async () => {
+    const { Ctx, device, overlays, window } = hookWorld();
+    const ctx = new Ctx(4, 4);
+    const d = device("d");
+    ctx.configure({ device: d, format: "rgba8unorm", usage: 1 });
+    ctx.getCurrentTexture();
+    assert.equal((await window.__snap()).painted, 1);
+    assert.equal(overlays.length, 1);
+    d.failMap = true;
+    const result = await window.__snap();
+    assert.equal(result.painted, 0);
+    assert.equal(overlays.length, 0);
+  });
+});
+
+describe("runViewports completeness", () => {
+  function fake({ snap, renderer, consoleLines = 0 }) {
+    return {
+      newPage: async () => {
+        let evaluates = 0;
+        const handlers = {};
+        return {
+          on(event, fn) { handlers[event] = fn; },
+          addInitScript: async () => {},
+          goto: async () => {
+            for (let i = 0; i < consoleLines; i++) {
+              handlers.console({ type: () => "log", text: () => `line ${i}` });
+            }
+          },
+          waitForFunction: async () => {},
+          waitForTimeout: async () => {},
+          evaluate: async () => {
+            evaluates += 1;
+            return evaluates === 1
+              ? snap
+              : { scrollWidth: 390, clientWidth: 390, renderer };
+          },
+          screenshot: async () => {},
+          close: async () => {},
+        };
+      },
+    };
+  }
+  const options = {
+    url: "http://localhost:8765/", outDir: "out", noWebGPU: false,
+    full: false, fieldOnly: false, viewports: [["desktop", 1440, 900, 1]],
+  };
+
+  it("webgpu with nothing painted is incomplete and fails the viewport", async () => {
+    const lines = [];
+    const failures = await runViewports(
+      fake({ snap: { painted: 0, failures: [] }, renderer: "webgpu" }),
+      options, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 1);
+    assert.equal(lines[0].status, "incomplete");
+    assert.deepEqual(lines[0].snapFailures, ["no WebGPU canvas painted"]);
+    assert.equal(lines[0].logsDropped, 0);
+  });
+
+  it("canvas2d with nothing painted stays complete", async () => {
+    const lines = [];
+    const failures = await runViewports(
+      fake({ snap: { painted: 0, failures: [] }, renderer: "canvas2d" }),
+      options, (line) => lines.push(JSON.parse(line)));
+    assert.equal(failures, 0);
+    assert.equal(lines[0].status, "complete");
+  });
+
+  it("the log line counts dropped console lines", async () => {
+    const lines = [];
+    await runViewports(
+      fake({ snap: { painted: 1, failures: [] }, renderer: "webgpu", consoleLines: 12 }),
+      options, (line) => lines.push(JSON.parse(line)));
+    assert.equal(lines[0].logs.length, 8);
+    assert.equal(lines[0].logsDropped, 4);
   });
 });

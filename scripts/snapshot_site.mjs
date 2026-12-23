@@ -85,8 +85,9 @@ export const HOOK = `(() => {
   const getCurrentTexture = GPUCanvasContext.prototype.getCurrentTexture;
   window.__snapTargets = [];
   GPUCanvasContext.prototype.configure = function (cfg) {
+    const result = configure.call(this, { ...cfg, usage: (cfg.usage || GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC });
     this.__cfg = cfg;
-    return configure.call(this, { ...cfg, usage: (cfg.usage || GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC });
+    return result;
   };
   GPUCanvasContext.prototype.getCurrentTexture = function () {
     const c = this.canvas, cfg = this.__cfg;
@@ -94,9 +95,10 @@ export const HOOK = `(() => {
     const stale = !this.__tex || this.__tex.width !== c.width || this.__tex.height !== c.height
       || this.__texDevice !== cfg.device || this.__texFormat !== cfg.format;
     if (stale) {
-      if (this.__tex) this.__tex.destroy();
-      this.__tex = cfg.device.createTexture({ size: [c.width, c.height], format: cfg.format,
+      const tex = cfg.device.createTexture({ size: [c.width, c.height], format: cfg.format,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      if (this.__tex) this.__tex.destroy();
+      this.__tex = tex;
       this.__texDevice = cfg.device;
       this.__texFormat = cfg.format;
       if (!window.__snapTargets.includes(this)) window.__snapTargets.push(this);
@@ -110,6 +112,9 @@ export const HOOK = `(() => {
       let buf = null;
       try {
         const tex = ctx.__tex, dev = ctx.__cfg.device, w = tex.width, h = tex.height;
+        if (!/^(bgra|rgba)8unorm(-srgb)?$/.test(String(ctx.__cfg.format))) {
+          throw new Error("unsupported canvas format for readback: " + ctx.__cfg.format);
+        }
         const bpr = Math.ceil((w * 4) / 256) * 256;
         buf = dev.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
         const enc = dev.createCommandEncoder();
@@ -135,6 +140,7 @@ export const HOOK = `(() => {
         ctx.__overlay = o;
         painted += 1;
       } catch (err) {
+        if (ctx.__overlay) { ctx.__overlay.remove(); ctx.__overlay = null; }
         failures.push(String((err && err.message) || err));
       } finally {
         if (buf) {
@@ -188,11 +194,15 @@ export async function runViewports(browser, options, log = console.log) {
       }));
       const file = path.join(outDir, `${name}${noWebGPU ? "-2d" : ""}${fieldOnly ? "-field" : ""}.png`);
       await page.screenshot({ path: file, fullPage: full });
-      const status = noWebGPU ? "2d" : snapped.failures.length > 0 ? "incomplete" : "complete";
+      const snapFailures = [...snapped.failures];
+      if (!noWebGPU && metrics.renderer === "webgpu" && snapped.painted === 0 && snapFailures.length === 0) {
+        snapFailures.push("no WebGPU canvas painted");
+      }
+      const status = noWebGPU ? "2d" : snapFailures.length > 0 ? "incomplete" : "complete";
       if (status === "incomplete") failed = true;
       log(JSON.stringify({
-        name, file, status, snapped: snapped.painted, snapFailures: snapped.failures,
-        ...metrics, logs: logs.slice(0, 8),
+        name, file, status, snapped: snapped.painted, snapFailures,
+        ...metrics, logs: logs.slice(0, 8), logsDropped: Math.max(0, logs.length - 8),
       }));
     } catch (err) {
       failed = true;
