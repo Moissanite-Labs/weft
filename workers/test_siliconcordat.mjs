@@ -173,3 +173,46 @@ describe("redirect input boundary", () => {
     }
   });
 });
+
+describe("host and path forms that name the same site", () => {
+  it("a trailing dot on www and weft hosts still redirects", async () => {
+    const cases = [
+      ["https://www.siliconcordat.com./ml?x=1", "https://siliconcordat.com/ml?x=1"],
+      ["https://weft.siliconcordat.com./papers/", "https://siliconcordat.com/weft/papers/"],
+      ["https://siliconcordat.com./w3ft/x", "https://siliconcordat.com/weft/x"],
+    ];
+    for (const [url, location] of cases) {
+      const res = await worker.fetch(new Request(url), { ASSETS: mockAssets() });
+      assert.equal(res.status, 301, url);
+      assert.equal(res.headers.get("Location"), location, url);
+    }
+  });
+
+  it("an encoded w3ft segment redirects like the plain form", async () => {
+    const cases = [
+      ["https://siliconcordat.com/%77%33%66%74/papers/", "https://siliconcordat.com/weft/papers/"],
+      ["https://siliconcordat.com/w3ft%2fpapers/", "https://siliconcordat.com/weft/papers/"],
+      ["https://siliconcordat.com/%77%33%66%74", "https://siliconcordat.com/weft"],
+    ];
+    for (const [url, location] of cases) {
+      const res = await worker.fetch(new Request(url), { ASSETS: mockAssets() });
+      assert.equal(res.status, 301, url);
+      assert.equal(res.headers.get("Location"), location, url);
+    }
+    assert.throws(
+      () => w3ftPathRedirect(new URL("https://siliconcordat.com/%77%33%66%74foo/x")),
+      RangeError
+    );
+    assert.throws(
+      () => w3ftPathRedirect(new URL("https://siliconcordat.com/%zz/x")),
+      RangeError
+    );
+  });
+
+  it("a doubled slash before weft on the subhost keeps one prefix", () => {
+    assert.equal(
+      weftSubhostRedirect(new URL("https://weft.siliconcordat.com//weft/papers/")),
+      "https://siliconcordat.com/weft/papers/"
+    );
+  });
+});

@@ -21,6 +21,37 @@ function cleanPath(path) {
   return path.replace(/\/{2,}/g, "/");
 }
 
+/** Hostname for comparison: lowercase, one trailing dot removed. The
+ * trailing dot names the same host in DNS, and URL keeps it. */
+function bareHost(url) {
+  const host = url.hostname.toLowerCase();
+  return host.endsWith(".") ? host.slice(0, -1) : host;
+}
+
+/** Rest of the path after a leading w3ft segment, or null. The first
+ * segment is read after percent-decoding, so /%77%33%66%74/x and
+ * /w3ft%2fx count like /w3ft/x. The rest keeps its written form,
+ * except a decoded remainder, which is encoded segment by segment. */
+function w3ftRest(pathname) {
+  const slash = pathname.indexOf("/", 1);
+  const first = slash === -1 ? pathname.slice(1) : pathname.slice(1, slash);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(first);
+  } catch {
+    return null;
+  }
+  if (decoded === "w3ft") {
+    return slash === -1 ? "" : pathname.slice(slash);
+  }
+  if (decoded.startsWith("w3ft/")) {
+    const rest = decoded.slice("w3ft".length);
+    const tail = slash === -1 ? "" : pathname.slice(slash);
+    return rest.split("/").map(encodeURIComponent).join("/") + tail;
+  }
+  return null;
+}
+
 /** 301 for GET and HEAD; 308 keeps the method and body of other requests. */
 function redirectStatus(request) {
   return request.method === "GET" || request.method === "HEAD" ? 301 : 308;
@@ -29,7 +60,7 @@ function redirectStatus(request) {
 /** @param {URL} url */
 function weftSubhostRedirect(url) {
   requireUrl(url, "weftSubhostRedirect");
-  let path = url.pathname || "/";
+  let path = cleanPath(url.pathname || "/");
   if (path === "/") {
     path = "/weft";
   } else if (path.startsWith("/weft/") || path === "/weft") {
@@ -43,18 +74,19 @@ function weftSubhostRedirect(url) {
 /** @param {URL} url */
 function w3ftPathRedirect(url) {
   requireUrl(url, "w3ftPathRedirect");
-  if (url.pathname !== "/w3ft" && !url.pathname.startsWith("/w3ft/")) {
+  const rest = w3ftRest(url.pathname);
+  if (rest === null) {
     throw new RangeError(`w3ftPathRedirect expects a /w3ft path, got ${url.pathname}`);
   }
-  const rest = url.pathname.slice("/w3ft".length);
   const path = !rest || rest === "/" ? "/weft" : `/weft${rest}`;
-  return `${url.origin}${cleanPath(path)}${url.search}${url.hash}`;
+  const origin = bareHost(url) === "siliconcordat.com" ? CANONICAL_ORIGIN : url.origin;
+  return `${origin}${cleanPath(path)}${url.search}${url.hash}`;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const host = url.hostname.toLowerCase();
+    const host = bareHost(url);
     const status = redirectStatus(request);
 
     if (WWW_SILICONCORDAT_HOSTS.has(host)) {
@@ -68,7 +100,7 @@ export default {
       return Response.redirect(weftSubhostRedirect(url), status);
     }
 
-    if (url.pathname === "/w3ft" || url.pathname.startsWith("/w3ft/")) {
+    if (w3ftRest(url.pathname) !== null) {
       return Response.redirect(w3ftPathRedirect(url), status);
     }
 
