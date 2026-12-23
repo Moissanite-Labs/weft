@@ -21,7 +21,10 @@ The browser rules, from site/assets/js/attention.js and condense.js:
 Passages with no condensed.json entry are allowed: back matter is not
 condensed by design. The other direction is the failure: a JSON entry
 with no passage means the paper changed and the file did not, so that
-passage silently stops condensing.
+passage silently stops condensing. Two sections with one id fail too:
+condense.js looks each section up by id, so both would fold from the
+one entry. A missing blocks group fails: loadCondensed returns null
+without it, so nothing condenses at all.
 
 Usage: python3 scripts/check_condensed.py              # every site/papers/*/condensed.json
        python3 scripts/check_condensed.py --page PATH --data PATH
@@ -218,35 +221,38 @@ def passage_keys(root):
     return keys, blocks
 
 
+def _sections(root):
+    """(id, element) for each `article.paper section`, once per element.
+
+    Walking article by article counts a section inside nested
+    article.paper elements once per article. querySelectorAll returns
+    it once, so walk the page once and test the ancestors instead.
+    """
+    found = []
+    for section in walk(root):
+        if section.tag != "section":
+            continue
+        node = section.parent
+        while node is not None and not (
+                node.tag == "article" and "paper" in node.classes):
+            node = node.parent
+        if node is None:
+            continue
+        sid = section.attrs.get("id") or (
+            "abstract" if "abstract" in section.classes else "")
+        if sid:
+            found.append((sid, section))
+    return found
+
+
 def foldable_section_ids(root):
     """Section ids condense.js can fold: those with a direct <h2> child."""
-    ids = []
-    for article in walk(root):
-        if article.tag != "article" or "paper" not in article.classes:
-            continue
-        for section in walk(article):
-            if section.tag != "section" or section is article:
-                continue
-            sid = section.attrs.get("id") or (
-                "abstract" if "abstract" in section.classes else "")
-            if sid and any(c.tag == "h2" for c in section.children):
-                ids.append(sid)
-    return ids
+    return [sid for sid, section in _sections(root)
+            if any(c.tag == "h2" for c in section.children)]
 
 
 def section_ids(root):
-    ids = []
-    for article in walk(root):
-        if article.tag != "article" or "paper" not in article.classes:
-            continue
-        for section in walk(article):
-            if section.tag != "section" or section is article:
-                continue
-            sid = section.attrs.get("id") or (
-                "abstract" if "abstract" in section.classes else "")
-            if sid:
-                ids.append(sid)
-    return ids
+    return [sid for sid, _ in _sections(root)]
 
 
 def _group(data, name, errors):
@@ -257,8 +263,43 @@ def _group(data, name, errors):
     return value
 
 
+class _TextOnly(HTMLParser):
+    """The text a condensed entry shows when set as innerHTML.
+
+    Markup around text is normal in these files (em, strong, code, a).
+    Markup with no text under it folds a passage to nothing visible,
+    which a plain strip() blank check cannot see. Script, style, and
+    template content does not show either.
+    """
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "template"):
+            self.hidden += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "template") and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def _visible_text(value):
+    parser = _TextOnly()
+    parser.feed(value)
+    parser.close()
+    return JS_WHITESPACE.sub(" ", "".join(parser.parts)).strip(" ")
+
+
 def _blank_or_non_text(values):
-    return any(not isinstance(v, str) or not v.strip() for v in values)
+    return any(not isinstance(v, str) or not _visible_text(v)
+               for v in values)
 
 
 def _load_data(data_path, errors):
@@ -278,7 +319,7 @@ def _load_data(data_path, errors):
             seen.add(key)
         return dict(pairs)
 
-    data = json.loads(Path(data_path).read_text(encoding="utf-8"),
+    data = json.loads(Path(data_path).read_text(encoding="utf-8-sig"),
                       object_pairs_hook=pairs_hook)
     for key in duplicates:
         errors.append(f"duplicate key {key!r} in condensed data")
@@ -289,17 +330,26 @@ def check_one(page, data_path):
     errors = []
     try:
         data = _load_data(data_path, errors)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+            RecursionError) as exc:
         print(f"FAIL: {data_path}: cannot read condensed data ({exc})")
         return False
     try:
         root = parse_page(page)
         page_keys, n_blocks = passage_keys(root)
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        page_sections = section_ids(root)
+        foldable = set(foldable_section_ids(root))
+    except (OSError, UnicodeDecodeError, ValueError,
+            RecursionError) as exc:
         print(f"FAIL: {page}: cannot read page ({exc})")
         return False
-    page_sections = section_ids(root)
-    foldable = set(foldable_section_ids(root))
+    for sid in sorted(set(page_sections)):
+        count = page_sections.count(sid)
+        if count > 1:
+            errors.append(
+                f"section id {sid} appears {count} times on the page: "
+                "condense.js folds every one from the one entry"
+            )
 
     if not isinstance(data, dict):
         errors.append("condensed data is not an object")
@@ -324,6 +374,11 @@ def check_one(page, data_path):
     ):
         errors.append(
             f"levels is {data['levels']!r}, want 4 level names"
+        )
+    if "blocks" not in data:
+        errors.append(
+            "no blocks group: loadCondensed returns null without it, "
+            "so nothing condenses"
         )
     blocks = _group(data, "blocks", errors)
     groups = {group: _group(data, group, errors)
@@ -358,7 +413,7 @@ def check_one(page, data_path):
             errors.append(f"headings for {sid} has a blank or non-text entry")
     for group in ("tldr", "eli5"):
         for sid, line in groups[group].items():
-            if not isinstance(line, str) or not line.strip():
+            if not isinstance(line, str) or not _visible_text(line):
                 errors.append(f"{group} for {sid} is not a line of text")
 
     try:
