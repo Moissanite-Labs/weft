@@ -182,6 +182,119 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(self.run_check(GOOD_META, GOOD_CFF.replace("type: software", "type: dataset")))
 
 
+class BoundaryTest(unittest.TestCase):
+    run_check = CheckTest.run_check
+
+    def test_unknown_top_level_key_fails(self) -> None:
+        for key in ("keyword", "licence"):
+            with self.subTest(key=key):
+                meta = copy.deepcopy(GOOD_META)
+                meta[key] = ["x"]
+                self.assertTrue(any("unknown key" in e for e in self.run_check(meta)))
+
+    def test_orcid_check_digit(self) -> None:
+        meta = copy.deepcopy(GOOD_META)
+        meta["creators"] = [{"name": "Arifuddin, Ahraz", "orcid": "0000-0002-1825-0098"}]
+        self.assertTrue(any("check digit" in e for e in self.run_check(meta)))
+        meta["creators"] = [{"name": "Arifuddin, Ahraz", "orcid": "0000-0002-1825-0097"}]
+        self.assertEqual(self.run_check(meta), [])
+
+    def test_related_identifier_form(self) -> None:
+        base = {
+            "identifier": "https://github.com/Moissanite-Labs/weft",
+            "relation": "isSupplementTo",
+            "resource_type": "software",
+            "scheme": "url",
+        }
+        for change in (
+            {"relation": "isBananaOf"},
+            {"identifier": "10.5281/zenodo.123"},
+            {"identifier": "https://"},
+            {"identifier": "ftp://example.org/x"},
+            {"scheme": "doi"},
+            {"scheme": "doi", "identifier": "not-a-doi"},
+        ):
+            with self.subTest(change=change):
+                meta = copy.deepcopy(GOOD_META)
+                meta["related_identifiers"] = [dict(base, **change)]
+                self.assertTrue(self.run_check(meta))
+        meta = copy.deepcopy(GOOD_META)
+        meta["related_identifiers"] = [
+            dict(base, scheme="doi", identifier="10.5281/zenodo.1234567")
+        ]
+        self.assertEqual(self.run_check(meta), [])
+
+    def test_duplicate_and_padded_keywords_fail(self) -> None:
+        for keywords in (["a", "a"], ["a", " A "], [" adaptive models "]):
+            with self.subTest(keywords=keywords):
+                meta = copy.deepcopy(GOOD_META)
+                meta["keywords"] = keywords
+                self.assertTrue(self.run_check(meta))
+
+    def test_cff_version_author_keys_and_keywords(self) -> None:
+        self.assertTrue(self.run_check(GOOD_META, GOOD_CFF.replace("1.2.0", "banana")))
+        bad_key = GOOD_CFF.replace(
+            "given-names: Ahraz", "given-names: Ahraz\n    orcd: 0000-0002-1825-0097"
+        )
+        self.assertTrue(self.run_check(GOOD_META, bad_key))
+        bad_orcid = GOOD_CFF.replace(
+            "given-names: Ahraz",
+            "given-names: Ahraz\n    orcid: 'https://orcid.org/0000-0002-1825-0098'",
+        )
+        self.assertTrue(self.run_check(GOOD_META, bad_orcid))
+        good_orcid = GOOD_CFF.replace(
+            "given-names: Ahraz",
+            "given-names: Ahraz\n    orcid: 'https://orcid.org/0000-0002-1825-0097'",
+        )
+        self.assertEqual(self.run_check(GOOD_META, good_orcid), [])
+        self.assertTrue(self.run_check(GOOD_META, GOOD_CFF + "keywords: adaptive models\n"))
+        self.assertTrue(
+            self.run_check(GOOD_META, GOOD_CFF + "keywords:\n  - a\n  - A\n")
+        )
+        self.assertEqual(
+            self.run_check(GOOD_META, GOOD_CFF + "keywords:\n  - adaptive models\n"), []
+        )
+
+    def test_abstract_links_code_and_escapes(self) -> None:
+        self.assertEqual(
+            zenodo.abstract_html("See [the glossary](https://example.org/g) now."),
+            '<p>See <a href="https://example.org/g">the glossary</a> now.</p>',
+        )
+        self.assertEqual(
+            zenodo.abstract_html("Run `**not bold** and $x$` here."),
+            "<p>Run <code>**not bold** and $x$</code> here.</p>",
+        )
+        self.assertEqual(
+            zenodo.abstract_html(r"Escaped \*star\* here."),
+            "<p>Escaped *star* here.</p>",
+        )
+        self.assertEqual(
+            zenodo.abstract_html("A **bold *nested* end** b."),
+            "<p>A <strong>bold <em>nested</em> end</strong> b.</p>",
+        )
+        self.assertEqual(zenodo.abstract_html(""), "")
+        self.assertEqual(
+            zenodo.abstract_html("Bad [link](javascript:alert) stays."),
+            "<p>Bad [link](javascript:alert) stays.</p>",
+        )
+
+    def test_argument_combinations_fail(self) -> None:
+        saved = sys.argv
+        try:
+            for argv in (
+                ["zenodo_metadata.py", "--check", "papers"],
+                ["zenodo_metadata.py", "--software-doi", "10.5281/zenodo.123"],
+                ["zenodo_metadata.py", "--out", "somewhere"],
+            ):
+                with self.subTest(argv=argv):
+                    sys.argv = argv
+                    with self.assertRaises(SystemExit) as caught:
+                        zenodo.main()
+                    self.assertEqual(caught.exception.code, 2)
+        finally:
+            sys.argv = saved
+
+
 class PaperRecordTest(unittest.TestCase):
     PAPER = {
         "slug": "overview",
