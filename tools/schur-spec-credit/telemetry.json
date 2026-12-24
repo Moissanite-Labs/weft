@@ -1,0 +1,52 @@
+{
+  "energy_j": 81717.99895559764,
+  "energy_j_per_tok": 1.9950683338768953,
+  "energy_wh_run": 22.699444154332678,
+  "evaluated_tokens": 40960.0,
+  "jobs": {
+    "bf16": {
+      "energy_j": 38373.92762859165,
+      "energy_j_per_tok": 2.3421586687372833,
+      "energy_wh_run": 10.659424341275459,
+      "evaluated_tokens": 16384,
+      "exit_allocated_bytes": 0,
+      "nvml_avg_power_w": 78.31122417211222,
+      "peak_allocated_mib": 1077.4384765625,
+      "peak_reserved_mib": 1100.0,
+      "post_smi_mib": 2,
+      "sampled_peak_mib": 1611.1875,
+      "samples": 9746,
+      "wall_seconds": 490.018232178998
+    },
+    "fp16": {
+      "energy_j": 33110.712204671545,
+      "energy_j_per_tok": 2.0209174929609097,
+      "energy_wh_run": 9.197420056853208,
+      "evaluated_tokens": 16384,
+      "exit_allocated_bytes": 0,
+      "nvml_avg_power_w": 78.53710449454844,
+      "peak_allocated_mib": 1077.4384765625,
+      "peak_reserved_mib": 1100.0,
+      "post_smi_mib": 2,
+      "sampled_peak_mib": 1611.1875,
+      "samples": 8384,
+      "wall_seconds": 421.59323822499573
+    },
+    "splice": {
+      "energy_j": 10233.35912233444,
+      "energy_j_per_tok": 1.2491893459880907,
+      "energy_wh_run": 2.842599756204011,
+      "evaluated_tokens": 8192,
+      "exit_allocated_bytes": 0,
+      "nvml_avg_power_w": 70.67453508737418,
+      "peak_allocated_mib": 2306.26220703125,
+      "peak_reserved_mib": 2414.0,
+      "post_smi_mib": 2,
+      "sampled_peak_mib": 2923.1875,
+      "samples": 2870,
+      "wall_seconds": 144.79556334800145
+    }
+  },
+  "nvml_avg_power_w": 77.35465246323034,
+  "wall_seconds": 1056.4070337519952
+}
