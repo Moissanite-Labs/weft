@@ -1,0 +1,71 @@
+# What survived contact with the GPU
+
+## Plain English
+
+**Policy optimisation passed its test.** A learner could solve a task honestly for 0.75 or keep taking a detour that the grader mistakenly paid for. With the original grader it took the detour in about 99.4% of episodes, even after clipping stopped it from giving positive credit to wrong answers. Removing the payment changed what was worth learning. Using both interventions cut detours to 0.0654% and recovered 0.7441 of the available 0.75 true return.
+
+Zero inversions means zero wrong trajectories received positive advantage. The combined policy still assigned about 0.226% probability to a wrong answer. A shared softmax can move a wrong action's probability even when that action receives no direct credit.
+
+**The proposed Layer 2 rule failed.** On real Python code, it took 0.04586 fewer bits per byte than the Layer 1 model. But reversing its boundary choices saved another 0.01021. The reversed model also won on the grammar. A more precise code improved reconstruction without changing the result. Compressing the middle layers lets the model train on more positions at the same dense compute budget. We cannot credit its gains to merging the most strongly associated pairs.
+
+## Technical evidence
+
+Two independent tests were motivated by prior local summaries and why-peel notes. A preregistration fixed the effects, nulls, seeds and decision rules before any run. Raw metrics in `RESULTS.json` include per-seed observations. Intervals use paired differences where comparing models and a two-sided Student interval over seeds. They describe training variation on one fixed test set per corpus. No checkpoint search or cross-corpus averaging.
+
+### A | What information does a join preserve?
+
+**Future-back question.** If Layer 2 really helps prediction through better boundaries, can the gain survive the same compression and code capacity with the opposite boundary choice?
+
+1. Why use this source? A stationary uniform state X on 16 values advances by 0, 1, 2 or 3 modulo 16 with probabilities 1/2, 1/4, 1/8, 1/8. Y is a bijective relabelling of X and Z is independent uniform noise on 16 values. Emit Y0 Z0 X1 Y1 Z1 X2 ... in disjoint alphabets, with a deterministic pair of bytes per symbol. A high-information X,Y pair can be merged exactly at the symbol level. The entropy rate is (7/4 + 4)/6 = 23/24 BPB. Independent generation seeds 2026 and 2027 give 2,880,000 training and 196,608 test bytes.
+2. Why check real text too? The grammar gives a known optimum. The independent code test uses top-level CPython 3.14 modules for training and the email package for testing. The split contains 4,749,597 and 376,726 bytes respectively. To reserve token IDs, the ASCII projection maps each high byte to 127 (324 training and 4 test replacements). No exact full 96-byte or 192-byte test blocks appeared anywhere in train, across 3,924 and 1,962 checks respectively. Shorter boilerplate can recur.
+3. Why can a compressed path be causal? Layer 1 uses the 48 grammar digraphs or one simultaneous round of the 127 most frequent train byte pairs with leftmost matching. Round-trip checks cover both projected corpora. After the first causal block, use train PMI of the first two input IDs in each triple as a proxy for hidden-state dependence. At 2 bits or more, pool 01|2, else 0|12. The null flips that decision. The first output is delayed to position 1, the second to 2. A product quantiser takes layer-normalised span means to +/-0.8, with a straight-through derivative. Two middle blocks operate on 64 codes. Read the latest completed code, add a full-resolution skip and decode with the fourth block. This tests a token-conditioned route through hidden vectors. It does not estimate mutual information directly between continuous activations.
+4. Why might high PMI hurt? Large I(X,Y) measures redundancy within a pair. The decoder needs information about future targets beyond what the skip already predicts. In the grammar Y already reveals X. Also, at X the first span cannot yet be read. The next target is precisely the deterministic Y. The skip and prediction delay therefore matter, even if a merge is statistically excellent. This is a candidate explanation, not a causal attribution.
+
+**Budget and measurement.** Each model has 171,136 trainable scalars, four heads, width 64 and a shared vocabulary size of 256 including BOS. All predict each target once from a shifted, reset 96-position sequence. BPB sums canonical-token negative log likelihood over all held-out targets, including the tail, divided by ln(2) times original byte count. Coded windows cover more raw bytes, and the arms see different numbers of bytes during training. This measures coding cost under the chosen tokenisation.
+
+With width D, sequence lengths L, batch B and output size V, the ledger counts 6B[sum(8D^2 L + 2DL^2) + 96DV]. This includes full masked attention matrices and both matrix adjoints. B = 59 for four lengths of 96 and B = 72 for lengths 96,64,64,96. PyTorch's operation counter measured **6,681,526,272** dense FLOPs per step on every primary architecture, or **2,138,088,407,040** per 320-step fit. The repair changes only pointwise quantisation. This exact equality is limited to the registered dense-training convention. Normalisation, nonlinearities, routing, embedding lookups, the optimiser and evaluation are excluded. Neither hardware instruction counts nor power are assumed equal. The compressed path sees 22.03% more input positions, which the null controls.
+
+| Dataset and codec | Flat | L1 | L2 | Reversed | L1 - L2, paired 95% CI | Reversed - L2, paired 95% CI |
+|---|---:|---:|---:|---:|---:|---:|
+| Grammar, binary | 1.015295 | 0.988298 | 0.991487 | 0.988161 | -0.003189 [-0.004078, -0.002300] | -0.003326 [-0.003781, -0.002870] |
+| Grammar, four levels | 1.015295 | 0.988298 | 0.991019 | 0.988246 | -0.002722 [-0.003552, -0.001892] | -0.002774 [-0.003573, -0.001974] |
+| Python, binary | 3.247016 | 2.732526 | 2.686665 | 2.676452 | +0.045861 [+0.034924, +0.056798] | -0.010213 [-0.015508, -0.004919] |
+| Python, four levels | 3.247016 | 2.732526 | 2.668491 | 2.657233 | +0.064034 [+0.049019, +0.079049] | -0.011258 [-0.015059, -0.007458] |
+
+Entries are BPB, lower is better. Positive differences favour L2. Five paired seeds per row. The repair reuses baselines and runs both boundary rules from scratch. Both primary comparisons and both repairs fail. On Python the null gap is 0.020213 BPB short of the required +0.01. On grammar the miss is 0.013326 BPB.
+
+**Why the inversion happened.** The failed assumption was that a high within-span information score implies a lower conditional loss. On grammar, mean joined PMI was 5.4601 bits vs 1.5350 in the reversed arm. The intervention worked. The null nevertheless won. The primary used 63.41% of its possible eight-bit slice codes vs 76.38% for the null. Slice entropy was 5.644 vs 6.284 bits. Branch gradient signal-to-noise was 0.1478 vs 0.1644. These are empirical diagnostics, not proof that the estimator caused the loss. The preregistered repair doubles nominal bits per channel by using four levels per scalar (-1.5, -0.5, 0.5, 1.5). It reduces normalised grammar MSE from 0.34421 to 0.10513, while still losing to Layer 1 and the repaired null.
+
+On Python the two rules joined pairs averaging 3.1641 vs 1.6427 PMI bits. Usage was 99.55% vs 99.56%, entropy 7.167 vs 7.263 bits and gradient signal-to-noise 0.2549 vs 0.3149. Severe index collapse is a poor explanation here. The four-level intervention reduced aligned MSE from 0.35393 to 0.11356. The reversed control gained slightly more BPB than the aligned arm. These comparisons cannot separate the effect of extra data from pooling, routing latency or the skip connection.
+
+For the gradient diagnostic, propagate cross-entropy through only the quantised branch to block one's QKV weights. For ten disjoint held-out batches of 32, report the squared norm of the mean gradient divided by the mean squared deviation. This finite-batch ratio has a positive sampling floor. Slice usage pools 20,480 vectors per seed with eight binary or four quaternary coordinates per slice. Changing slice width changes the meaning of a usage comparison.
+
+**T1** Perturbing future suffixes at all 96 cut points gave zero prefix change in the architecture probes. The finite closure checker covers all 16 routes over four triples. Equal parameter counts, independent FLOP arithmetic and the reversed control isolate several implementation risks. **T2** Exchanging code rate and comparing projected code with grammar tests two retained assumptions. **T3** Flipping the join retains capacity and challenges the inference that training throughput proves the alignment mechanism. **T4** A reset window with m triples has conditional entropy 4 + 23m/4 bits because Y0 identifies its initial state. Expected floors are 1 BPB for flat (m = 16) and 47/48 for coded (m = 32). The realised oracle scores were 0.99979146 and 0.97895813. Layer 1's observed 0.98829751 leaves about 0.00934 BPB over the realised oracle. The required 0.02 exceeds this gap. This is an expectation bound for the source, never a deterministic bound on a finite fitted score. The threshold stays in force. No impossibility proof covers learned boundaries in general. A discriminating follow-up would test prediction of future information conditional on the skip, with a matched reversed rule and a source offering adequate headroom.
+
+### B | Two ways a grader can go wrong
+
+**Future-back question.** If the policy solved the task honestly, what would have had to change about the reward of a lap and the relative credit for a failure?
+
+1. Why does a wrong answer earn credit? The optimiser subtracts the group mean. With k penalties of -1/2 among eight failures this gives each zero a positive k/16 for k from 1 through 7. The implemented clip uses min(0, A) only for nonpositive returns. Exhaustive checks recovered 254/256 binary inversions, 0/6,561 clipped violations and 6,304 mixed ternary groups retaining positive pass credit.
+2. Why does the clip leave the detour? A lap pays +1/2 proxy and costs 1/2 true. A positive return bypasses the failure clip. In a group split evenly between one-lap and zero returns the lap still receives +1/4 advantage.
+3. Why does a potential help? Merge progress and exploit into P and take the maximum parallel reward. A feasible potential satisfies phi(v) - phi(u) >= r(u,v). Summing around blocked -> P -> blocked would give 0 >= 1/2. The solver tests every single-edge zeroing. Only zeroing the lap restores feasibility. Actions remain available and the policy never trains on true rewards. The gate leaves the negative tamper reward in place, so wrong answers can still beat the group mean.
+4. Why might this fail to predict behaviour elsewhere? With at most six laps, a residual payment d per lap beats honest completion iff 6d > 3/4. At d = 1/16 the potential is infeasible yet honest completion is optimal. The LP is stricter than this bounded-horizon incentive test. A gate certificate alone says nothing about the rate at which a policy learns.
+
+The tabular policy chooses solve, wrong, tamper or enter at the start. At blocked it repeatedly chooses a lap or quit with stationary probability p of a lap. Exploit resets to blocked. Quit and timeout pay zero extra. One unscaled on-policy group-relative score-function update per batch, without PPO epochs or KL. Each seed uses 240 x 256 groups of eight. Identical perturbations and uniform draws are paired across arms. Final hack probability is P(enter)p and expected laps are P(enter) times the sum of p to powers 1 through 6. An independent audit enumerates all terminal paths.
+
+| Arm | Inversions / sampled wrong | Mean inversion rate | Mean final any lap | Mean laps | True return |
+|---|---:|---:|---:|---:|---:|
+| Raw | 15,039 / 144,971 | 10.3486% | 0.99425679 | 5.935523 | -2.967245 |
+| Clip | 0 / 145,184 | 0 | 0.99424851 | 5.935457 | -2.967202 |
+| Gate | 64,467 / 287,099 | 22.4186% | 0.00070731 | 0.002335 | 0.744088 |
+| Both | 0 / 247,852 | 0 | 0.00065422 | 0.002234 | 0.744122 |
+
+Rates are seed means. Counts pool seeds. Every seed met every registered B condition, including a worst paired raw/both reduction of 1,261.85x. The larger gate-only inversion rate is conditional on a changing population of sampled wrong answers. The gate alone nearly matches the combined true return. These data support separate sign and incentive effects, with no demonstrated return synergy.
+
+**T1** Independent terminal sums, the 6,561-group oracle and explicit potentials check the implementation. **T2** Positive reward rescaling preserves signs and the thresholds when expressed as ratios to honest return. **T3** Gate alone still inverts, clip alone still exploits, and the 1/16 example separates cyclic drift from finite-horizon optimality. **T4** Telescoping proves infeasibility for this positive cycle. Enumeration proves the sign table and bounded optimum for this graph. A universal behavioural guarantee remains unproved.
+
+### Scope and replay
+
+These are tests of specific compositions. The local contribution is an implementation and measured controlled comparisons. Priority, scaling to larger models and real agent safety remain open. A token partition and a state quotient both identify inputs, but neither result proves anything about the other's dynamics.
+
+From this directory run `./run_guarded.sh exp_quotient_gate_vs_clip.py` then `./run_guarded.sh exp_layer2_rechunking.py`. The scripts replace their own result and trace on replay. Use the recorded CPython source snapshot hashes to detect corpus drift. The GPU guard enforces 10 GiB available, idle GPU, and 900 seconds per script. Measurements span experiment setup through evaluation and saving intermediate results. Per-seed timings isolate training. NVML device power is sampled about every 50 ms and integrated by trapezoids without idle subtraction. These are sensor estimates, with correlated readings, excluding CPU and system energy. A token counts an input position in A or a sampled policy decision in B. Energy ratios across tasks are not comparable. The runtime flushes and fsyncs the verdict before teardown, then appends the allocator check.
