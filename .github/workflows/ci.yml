@@ -38,6 +38,14 @@ jobs:
           python3 -I -O -B -W error studies/expedition-weft-t5-verifier/test_weft_t5_r5.py
           python3 -m unittest discover -s studies/mesanet-spd-cg-readout-guard -p 'test_*.py'
           python3 -m unittest discover -s tools/flex_burn_hardened -p 'test_*.py'
+      - name: Memory pillars (CPU-only stdlib oracle tests, 3-mode parity)
+        run: |
+          CUDA_VISIBLE_DEVICES="" python3 -I -B memory/fast_weights/test_fast_weights.py
+          CUDA_VISIBLE_DEVICES="" python3 -I -O -B memory/fast_weights/test_fast_weights.py
+          CUDA_VISIBLE_DEVICES="" python3 -I -B -W error memory/fast_weights/test_fast_weights.py
+          CUDA_VISIBLE_DEVICES="" python3 -I -B memory/py_gauge/test_py_gauge.py
+          CUDA_VISIBLE_DEVICES="" python3 -I -O -B memory/py_gauge/test_py_gauge.py
+          CUDA_VISIBLE_DEVICES="" python3 -I -B -W error memory/py_gauge/test_py_gauge.py
       - name: Pages staging allow list
         run: python3 -m unittest discover -s scripts -p test_sync_pages_seed.py
       - name: tools/ (pipe-safe splitter and certificate tamper probe)
