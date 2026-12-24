@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import time
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -53,8 +54,21 @@ MOISSANITE_REPOS_FIXTURE: List[Dict[str, Any]] = [
 # GitHub login form: letters, digits, and single hyphens, no leading or
 # trailing hyphen, at most 39 characters.
 _ORG_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+# GitHub repository name form: letters, digits, ".", "_" and "-", at
+# most 100 characters. "." and ".." match the pattern and are refused
+# by name below.
+_REPO_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 _PAGE_SIZE = 100
 _MAX_PAGES = 100
+# One page holds at most 100 repositories. The cap bounds the bytes
+# read before the JSON parse, so a broken or hostile response cannot
+# grow memory without limit.
+_MAX_PAGE_BYTES = 8 * 1024 * 1024
+_OUTPUT_FILES = (
+    "moissanite_telemetry.json",
+    "moissanite_telemetry.bin",
+    "telemetry.jsonl",
+)
 
 
 def _count_field(item: Dict[str, Any], field: str, default: int) -> int:
@@ -101,7 +115,13 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
         )
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            page_items = json.loads(resp.read().decode("utf-8"))
+            raw = resp.read(_MAX_PAGE_BYTES + 1)
+        if len(raw) > _MAX_PAGE_BYTES:
+            raise ValueError(
+                f"GitHub repos response for {org!r} page {page} is over "
+                f"{_MAX_PAGE_BYTES} bytes"
+            )
+        page_items = json.loads(raw.decode("utf-8"))
         if not isinstance(page_items, list):
             raise ValueError(
                 f"GitHub repos response for {org!r} page {page} must be a "
@@ -125,8 +145,14 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
                 f"repository entry must be an object, got {item!r}"
             )
         name = item.get("name")
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError(f"repository name must be a non-empty string, got {name!r}")
+        if (
+            not isinstance(name, str)
+            or name in (".", "..")
+            or not _REPO_NAME_RE.fullmatch(name)
+        ):
+            raise ValueError(
+                f"repository name must match the GitHub name form, got {name!r}"
+            )
         if name in seen_names:
             raise ValueError(f"duplicate repository name in response: {name!r}")
         seen_names.add(name)
@@ -161,6 +187,62 @@ def fetch_live_org_repos(org: str = "Moissanite-Labs", timeout: float = 10.0) ->
     return nodes
 
 
+def _check_output_paths(out_dir: str) -> None:
+    """Refuse an output path that cannot take the three files.
+
+    Runs before any fetch, so a caller bug fails before network work.
+    A target that is a directory is refused here instead of after the
+    first files are written.
+    """
+    if os.path.lexists(out_dir) and not os.path.isdir(out_dir):
+        raise ValueError(
+            f"out_dir must be a directory or a new path, got {out_dir!r}"
+        )
+    for name in _OUTPUT_FILES:
+        target = os.path.join(out_dir, name)
+        if os.path.isdir(target):
+            raise ValueError(
+                f"out_dir target {target!r} is a directory, not a file"
+            )
+
+
+def _write_output_files(out_dir: str, contents: Dict[str, bytes]) -> None:
+    """Write the three output files as one set.
+
+    Each file goes to a temporary file in the same directory first.
+    The renames run only after every temporary file is complete, so a
+    failed write leaves the previous set untouched. A target that is
+    a symlink is replaced itself, not written through.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    temps: Dict[str, str] = {}
+    try:
+        for name in _OUTPUT_FILES:
+            fd, temp_path = tempfile.mkstemp(
+                dir=out_dir, prefix=".telemetry-", suffix=".tmp"
+            )
+            temps[name] = temp_path
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(contents[name])
+            target = os.path.join(out_dir, name)
+            # A replaced file keeps its mode. A new file takes the
+            # directory mode without execute bits, which follows the
+            # caller's umask instead of widening access.
+            mode = os.stat(out_dir).st_mode & 0o666
+            if os.path.exists(target) and not os.path.islink(target):
+                mode = os.stat(target).st_mode & 0o777
+            os.chmod(temp_path, mode)
+        for name in _OUTPUT_FILES:
+            os.replace(temps[name], os.path.join(out_dir, name))
+            del temps[name]
+    finally:
+        for temp_path in temps.values():
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
 def harvest_moissanite_telemetry(
     out_dir: "Optional[str | os.PathLike[str]]" = None,
     *,
@@ -182,6 +264,7 @@ def harvest_moissanite_telemetry(
             raise ValueError(
                 f"out_dir must be None or a non-empty path, got {out_dir!r}"
             )
+        _check_output_paths(out_dir)
     if live is None:
         live = os.environ.get("WEFT_GITHUB_LIVE", "").strip().lower() in (
             "1",
@@ -257,14 +340,18 @@ def harvest_moissanite_telemetry(
     }
 
     if out_dir is not None:
-        os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(out_dir, "moissanite_telemetry.json"), "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2)
-            fh.write("\n")
-        with open(os.path.join(out_dir, "moissanite_telemetry.bin"), "wb") as fh:
-            fh.write(binary_frame)
-        with open(os.path.join(out_dir, "telemetry.jsonl"), "w", encoding="utf-8") as fh:
-            fh.write(sym2p_line + "\n")
+        # Serialise before touching the directory, so a payload that
+        # cannot be written fails with the previous set untouched.
+        _write_output_files(
+            out_dir,
+            {
+                "moissanite_telemetry.json": (
+                    json.dumps(payload, indent=2) + "\n"
+                ).encode("utf-8"),
+                "moissanite_telemetry.bin": binary_frame,
+                "telemetry.jsonl": (sym2p_line + "\n").encode("utf-8"),
+            },
+        )
 
     return payload
 
