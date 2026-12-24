@@ -1,0 +1,6 @@
+# Pinned Python packages for the papers CI job and local paper builds.
+# PyYAML parses the paper front matter, papers/series.yml and CITATION.cff;
+# the papers job compares committed HTML and metadata, so the version is
+# pinned like pandoc in the same job. Dependabot watches pip in /scripts,
+# so bumps for this file arrive as pull requests.
+pyyaml==6.0.1
