@@ -12,3 +12,9 @@ updates:
       interval: monthly
     commit-message:
       prefix: deps
+    # Torch is pinned per platform in requirements-ci.txt (a +cpu wheel on
+    # Linux, a plain wheel on macOS). Dependabot reads the plain pin as
+    # behind the +cpu one and proposes it for macOS (#244), so torch bumps
+    # are manual: move both marker lines together.
+    ignore:
+      - dependency-name: torch

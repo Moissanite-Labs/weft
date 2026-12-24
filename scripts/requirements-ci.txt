@@ -7,6 +7,8 @@ numpy==2.5.5
 matplotlib==3.11.2
 networkx==3.7
 # Torch ships a CPU-only wheel for Linux with a +cpu local version, and a
-# plain wheel for macOS. One pin per platform, picked by marker.
+# plain wheel for macOS. One pin per platform, picked by marker. Torch
+# bumps are manual and move both lines together: Dependabot ignores torch
+# (.github/dependabot.yml) because it proposes the +cpu pin for macOS.
 torch==2.15.0+cpu; sys_platform == 'linux'
 torch==2.15.0; sys_platform == 'darwin'
