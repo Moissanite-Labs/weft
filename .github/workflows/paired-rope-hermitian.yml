@@ -1,0 +1,45 @@
+name: Paired-RoPE Hermitian Lift
+
+on:
+  pull_request:
+    paths:
+      - 'memory/paired_rope_hermitian/**'
+      - '.github/workflows/paired-rope-hermitian.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-rope-hermitian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Verify checksums and compare three isolated runs
+        working-directory: memory/paired_rope_hermitian
+        env:
+          CUDA_VISIBLE_DEVICES: ''
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS
+          script=verify_paired_rope_hermitian.py
+          python3 -I -B -c 'import ast, pathlib, sys
+          tree = ast.parse(pathlib.Path(sys.argv[1]).read_text())
+          if any(isinstance(node, ast.Assert) for node in ast.walk(tree)):
+              sys.exit("Bare assert found")' "$script"
+          run_mode() {
+            local mode=$1
+            shift
+            python3 "$@" "$script" --fast >"$mode.out" 2>"$mode.err" || { cat "$mode.err"; return 1; }
+            test ! -s "$mode.err" || { cat "$mode.err"; return 1; }
+          }
+          run_mode normal -I -B
+          run_mode optimized -I -O -B
+          run_mode warnings -I -B -W error
+          cmp normal.out optimized.out
+          cmp normal.out warnings.out
+          cat normal.out
