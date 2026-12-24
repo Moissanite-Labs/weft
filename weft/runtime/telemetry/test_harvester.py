@@ -28,8 +28,10 @@ class _Response:
     def __exit__(self, *exc):
         return False
 
-    def read(self):
-        return self._raw
+    def read(self, size=-1):
+        if size is None or size < 0:
+            return self._raw
+        return self._raw[:size]
 
 
 def _fetch(pages, org="Moissanite-Labs"):
@@ -107,6 +109,22 @@ class TestFetchLiveOrgRepos(unittest.TestCase):
             with self.subTest(payload=payload):
                 with self.assertRaises(ValueError):
                     _fetch(payload)
+
+    def test_repository_name_must_match_github_form(self):
+        for name in [" foo ", "a/b", "a\nb", ".", "..", "x" * 101, "caf\u00e9"]:
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "name"):
+                    _fetch([{"name": name}])
+        for name in ["a", "weft-eido", "a.b_c-d", "x" * 100]:
+            with self.subTest(name=name):
+                nodes, _ = _fetch([{"name": name}])
+                self.assertEqual(nodes[0]["name"], name)
+
+    def test_oversized_page_raises_before_parsing(self):
+        payload = [{"name": "a", "description": "x" * 200}]
+        with mock.patch.object(harvester, "_MAX_PAGE_BYTES", 64):
+            with self.assertRaisesRegex(ValueError, "bytes"):
+                _fetch(payload)
 
     def test_second_page_is_fetched(self):
         page1 = [{"name": f"r{i}", "open_issues_count": 0} for i in range(100)]
@@ -221,6 +239,45 @@ class TestHarvestArguments(unittest.TestCase):
             with self.subTest(out_dir=out_dir):
                 with self.assertRaisesRegex(ValueError, "out_dir"):
                     self._harvest(out_dir=out_dir, live=True)
+
+    def test_out_dir_file_refused_before_fetch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "afile"
+            target.write_text("x", encoding="utf-8")
+            with mock.patch.object(harvester, "fetch_live_org_repos") as fetch:
+                with self.assertRaisesRegex(ValueError, "out_dir"):
+                    harvester.harvest_moissanite_telemetry(
+                        str(target), live=True
+                    )
+            fetch.assert_not_called()
+
+    def test_output_target_directory_refused_before_fetch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "telemetry.jsonl").mkdir()
+            with mock.patch.object(harvester, "fetch_live_org_repos") as fetch:
+                with self.assertRaisesRegex(ValueError, "telemetry.jsonl"):
+                    harvester.harvest_moissanite_telemetry(tmp, live=True)
+            fetch.assert_not_called()
+            self.assertFalse((Path(tmp) / "moissanite_telemetry.json").exists())
+            self.assertFalse((Path(tmp) / "moissanite_telemetry.bin").exists())
+
+    def test_failed_rename_leaves_previous_set_and_no_temps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._harvest(out_dir=tmp, live=False)
+            before = {
+                name: (Path(tmp) / name).read_bytes()
+                for name in (
+                    "moissanite_telemetry.json",
+                    "moissanite_telemetry.bin",
+                    "telemetry.jsonl",
+                )
+            }
+            with mock.patch("os.replace", side_effect=OSError("rename failed")):
+                with self.assertRaises(OSError):
+                    harvester.harvest_moissanite_telemetry(tmp, live=False)
+            for name, content in before.items():
+                self.assertEqual((Path(tmp) / name).read_bytes(), content)
+            self.assertEqual(sorted(os.listdir(tmp)), sorted(before))
 
     def test_out_dir_path_writes_files(self):
         with tempfile.TemporaryDirectory() as tmp:
