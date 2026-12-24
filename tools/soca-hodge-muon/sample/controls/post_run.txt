@@ -1,0 +1,1 @@
+post-run nvidia-smi 2 MiB
