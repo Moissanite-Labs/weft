@@ -1,0 +1,48 @@
+PASS S0_ast_self_audit | 0 asserts, 0 floats, 0 em/en dashes, stdlib only
+PASS S1_exact_gram_factor | Phi_A^T Phi_A == C_A
+PASS S1_isotropic_diagonal_trap | diag(C_A) == I_4 despite rank-2 correlation
+PASS S1_projector_idempotent | P_perp^2 == P_perp
+PASS S1_projector_symmetric | P_perp^T == P_perp
+PASS S1_projector_annihilates_C_A | P_perp C_A == 0
+PASS S1_second_order_interference_identity | Delta L_A(W_cur) = -1/4
+PASS S1_optimal_start_forgetting_positive | Delta L_A(W_star, naive) = 5/4 == (1/2) D_A
+PASS S1_naive_catastrophic_drift | D_A(naive) = 5/2
+PASS S1_diag_ewc_fails_correlated | D_A(ewc_diag) = 5/8 > 0
+PASS S1_soca_exact_zero_drift | D_A(soca) = 0
+PASS S1_soca_zero_loss_change_even_nonoptimal | Delta L_A(soca) = 0
+PASS S1_soca_preserves_safe_plasticity | safe_progress soca=2 vs ewc_diag=1 (2x gain, 0 drift)
+PASS S1_exact_orthogonal_cosine_zero | <dW_A, dW_soca>_CA = 0, <dW_A, dW_soca>_F = 0
+PASS S1_projected_grad_clean | D_A(G_B P_perp) = 0
+PASS S1_adamw_grad_projection_leaks | D_A((G_B P_perp) D_adam^-1) = 13/8 > 0
+PASS S1_forward_reparam_soca_zero_leak | D_A((A_tilde) P_perp) = 0
+PASS S2_woodbury_schur_duality_alpha_1_4 | alpha*(C_A+alpha*I)^-1 == I - Phi^T(Phi Phi^T+alpha*I)^-1 Phi
+PASS S2_trace_free_rank_alpha_1_4 | effrank_free=20/9 + d_eff=16/9 == 4
+PASS S2_woodbury_schur_duality_alpha_1_1 | alpha*(C_A+alpha*I)^-1 == I - Phi^T(Phi Phi^T+alpha*I)^-1 Phi
+PASS S2_trace_free_rank_alpha_1_1 | effrank_free=8/3 + d_eff=4/3 == 4
+PASS S2_woodbury_schur_duality_alpha_3_2 | alpha*(C_A+alpha*I)^-1 == I - Phi^T(Phi Phi^T+alpha*I)^-1 Phi
+PASS S2_trace_free_rank_alpha_3_2 | effrank_free=20/7 + d_eff=8/7 == 4
+PASS S2_dual_task_schur_alpha_0_1 | tr(S_B|A) = 7/2 / tr(G_BB) = 9
+PASS S2_dual_task_schur_alpha_1_2 | tr(S_B|A) = 23/5 / tr(G_BB) = 9
+PASS S2_dual_task_schur_alpha_2_1 | tr(S_B|A) = 25/4 / tr(G_BB) = 9
+PASS S2_neuralsplice_3_2_schur_witness | H=[[2,1],[1,2]], det=3, Schur=3/2, ||phi_B P||^2=3/2, kappa=3/4
+PASS S2_block_coupled_schur_det_identity | det(H4)=9 == det(G_AA)=4 * det(S)=9/4, tr(S)=7/2 < tr(G_BB)=9
+PASS S2_amgm_soft_schur_drift_bound | D(M S(alpha))=5033/324 <= (alpha/4)||M||_F^2=79/4
+PASS S2_amgm_bound_exact_tightness | at sigma=alpha=1: D=9 == (alpha/4)||M||_F^2=9
+PASS S2_pretraining_schur_layer_ranking | kappas = ['0', '3/4', '1'] (0 < 3/4 < 1)
+PASS S3_layer2_exact_zero_direct_drift | Delta W_2 h_1^(A) == [0, 0]
+PASS S3_zero_l1_drift_implies_zero_cascade | delta_1 == 0 and Delta W_2 h_1 == 0 => delta_2 == 0
+PASS S3_three_term_cascade_decomposition | Term1=['0', '0'], Term2=['1', '1'], Term3=['2', '1'] != 0
+PASS S3_exact_l1_cascade_bound | ||delta_2||_1=5 == tight_step=5 <= unrolled=10
+PASS S3_neuralsplice_viterbi_isomorphism | 2-stage Viterbi=3 vs single-engine=5
+PASS S3_viterbi_exact_global_optimality | checked 4096 (336 budget-feasible), opt=-199, sched=(0, 0, 2, 0, 2, 2)
+PASS S3_viterbi_beats_uniform_budget | viterbi=-199 < uniform=-64 (gain=135)
+PASS S3_viterbi_beats_coupling_blind | coupled=-199 ((0, 0, 2, 0, 2, 2)) < blind=-197 ((0, 0, 1, 1, 2, 2))
+PASS S4_linear_nullspace_dimension_ceiling | d=2 after 2 orthogonal tasks: tr(S_free(0)) == 0 (exhausted)
+PASS S4_subspace_key_router_breaks_ceiling | all 3 tasks in R^2 strictly identified by cosine-squared key score (own=1 > others)
+PASS S4_multiplicative_error_suppression | paired=1/45 < min(routed=1/5, soca=1/9)
+PASS S5_fault1_sign_flipped_projector_caught | idempotent=False, drift=10 (4x worse than naive 5/2)
+PASS S5_fault2_rank_deficient_projector_caught | dropped 1 direction => residual drift=1/2 > 0
+PASS S5_fault3_diagonal_ewc_substitution_caught | diagonal approximation fails zero-drift cert: drift=5/8 > 0
+PASS S5_fault4_wrong_schur_sign_caught | S_bad=5/2 > G_BB=2 and det(G_AA)*S_bad=5 != det(H)=3
+PASS S5_fault5_coupling_blind_viterbi_caught | blind true obj=-197 > optimal=-199
+VERDICT PASS | checks=47/47 | exact_Q_zero_float_R4
