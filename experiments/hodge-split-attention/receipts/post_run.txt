@@ -1,0 +1,1 @@
+Post-run GPU 0 memory (MiB) 2
