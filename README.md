@@ -113,7 +113,22 @@ The [memory README](memory/README.md) introduces two self-contained CPU modules.
 One implements causal chunked ridge writes with per-head exponential decay; the
 other packages confound controls, barrier-safe pair merging, and a discounted
 lexical memory. Both ship compact receipts that state which benchmark gates
-passed and which failed. Run their deterministic oracle tests with:
+passed and which failed, and both pillars overall fail their original promotion
+criteria.
+
+The fast weights receipts record 2 of 4 documented outcomes passing,
+which is 1 of 4 formal gates, while the gauge memory receipts record 2 of 4 formal
+gates passing. The isolated decay and correlated identifier recall results in
+fast weights pass as documented outcomes.
+
+In the gauge memory receipts, the discounted memory misses both full-document
+ceilings by +0.04149 BPB in English and +0.00446 BPB in code. The unrelated-cache
+swap still beats an empty cache, so a residual generic prior remains and the
+sliding advantage does not collapse completely.
+
+The green CPU CI runs implementation, oracle, and receipt checks in three
+interpreter modes. It is not a full GPU benchmark promotion, a fresh live-model
+run, or a latency replay. Run their deterministic oracle tests with:
 
 ```bash
 CUDA_VISIBLE_DEVICES="" python3 -I -B memory/fast_weights/test_fast_weights.py

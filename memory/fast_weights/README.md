@@ -20,10 +20,14 @@ chunks; the first and trailing chunks are masked.
 
 ## Verified results
 
+The receipts record 2 of 4 documented outcomes passing and 1 of 4 formal gates
+passing. Both PASS rows below are documented outcomes. This pillar fails its original
+promotion criteria overall.
+
 All numbers are in bits per byte (BPB), where lower is better. The three seeds
 are 17, 29, and 43. Positive language-model gains mean lower loss.
 
-| Benchmark gate | Result | Measured outcome |
+| Documented outcome | Result | Measured outcome |
 |---|---|---|
 | Isolated multi-scale decay with position encoding kept | PASS | Pure ridge 3.171 to 2.7470 mean BPB, a gain of 0.424 BPB; 2 of 3 seeds clear 2.770 |
 | Combined repair with position encoding removed | FAIL | Mean 3.2916 BPB; removing position encoding alone gave 3.5132 BPB |
@@ -38,6 +42,11 @@ times fewer arithmetic operations than full attention. No trained weights are
 included (`WEIGHTS=0`).
 
 ## Checks
+
+The green CPU CI runs these three interpreter modes. It checks the implementation
+against its explicit oracle, prefix causality, planted faults, and receipt values.
+It does not rerun the language-model benchmark or the latency measurements, so it is
+not a full GPU benchmark promotion.
 
 ```bash
 CUDA_VISIBLE_DEVICES="" python3 -I -B test_fast_weights.py
