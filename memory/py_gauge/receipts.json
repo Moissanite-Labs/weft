@@ -1,0 +1,153 @@
+{
+  "unit": "bits per original byte (BPB), lower is better",
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "weights": 0,
+  "memory_parameters": {
+    "discount": 0.5,
+    "concentration": 10.0,
+    "recency_decay": 0.97
+  },
+  "benchmarks": {
+    "beyond_window_confound_control": {
+      "result": "PASS",
+      "sliding_minus_static_bpb": {
+        "english": 0.23959404419344033,
+        "code": 0.35990513477239067
+      },
+      "unrelated_cache_swap_collapse_bpb": {
+        "english": -0.36740690394825243,
+        "code": -0.14442651772080786
+      },
+      "swapped_cache_still_beats_empty_bpb": {
+        "english": 0.06909329908053137,
+        "code": 0.16605782141733183
+      },
+      "complete_collapse": false,
+      "generic_prior_share": {
+        "english": 0.10201087301379969,
+        "code": 0.26795919465567997
+      },
+      "genuine_document_memory_share": {
+        "english": 0.8979891269862004,
+        "code": 0.73204080534432
+      }
+    },
+    "gauge_safe_l2": {
+      "result": "PASS",
+      "english": {
+        "doc": {
+          "original_l2": 0.05981652694809355,
+          "safe_l2": 0.05978060640606767
+        },
+        "reset": {
+          "original_l2": 0.10386214662045434,
+          "safe_l2": 0.09289407934248957
+        }
+      },
+      "code": {
+        "doc": {
+          "original_l2": -0.033248494343508884,
+          "safe_l2": 0.02165626526217575
+        },
+        "reset": {
+          "original_l2": -0.07661256346108702,
+          "safe_l2": 0.062056620700335983
+        }
+      },
+      "merges_audited": 244
+    },
+    "cold_start_and_full_document": {
+      "result": "FAIL",
+      "cold_ceiling_bpb": {
+        "english": 2.7236,
+        "code": 2.4565
+      },
+      "full_document_ceiling_bpb": {
+        "english": 2.373,
+        "code": 1.971
+      },
+      "mean_bpb": {
+        "english": {
+          "static_sliding": 2.696496151050961,
+          "document_l2": 2.4778557063962734,
+          "discounted_memory": 2.414487539485263,
+          "discounted_memory_cold": 2.959481233349815
+        },
+        "code": {
+          "static_sliding": 2.408357881276495,
+          "document_l2": 2.0786532927218295,
+          "discounted_memory": 1.9754610012328322,
+          "discounted_memory_cold": 2.353567031113646
+        }
+      },
+      "paired_against_static_sliding": {
+        "wiki": {
+          "mean": 0.28200861156569773,
+          "sd": 0.017669743830669778,
+          "p": 0.001306059734724327,
+          "gains": [
+            0.2825842427951786,
+            0.2640580856958117,
+            0.299383506206103
+          ]
+        },
+        "cpython": {
+          "mean": 0.4328968800436626,
+          "sd": 0.06116144085782656,
+          "p": 0.006588050921898537,
+          "gains": [
+            0.4767418430691237,
+            0.45892162223343,
+            0.36302717482843416
+          ]
+        }
+      },
+      "paired_against_document_l2": {
+        "wiki": {
+          "mean": 0.06336816691101015,
+          "sd": 0.015013869446899426,
+          "p": 0.018202714098724086,
+          "gains": [
+            0.0559478437387817,
+            0.053509232035557464,
+            0.08064742495869126
+          ]
+        },
+        "cpython": {
+          "mean": 0.10319229148899749,
+          "sd": 0.03181676959155425,
+          "p": 0.030257284089069688,
+          "gains": [
+            0.13202657436837595,
+            0.10849176551358197,
+            0.06905853458503453
+          ]
+        }
+      },
+      "required_p": 0.001,
+      "critical_t_df2": 31.6,
+      "per_document_paired_against_document_l2": {
+        "english": 8.94e-72,
+        "code": 1.54e-28
+      },
+      "english_static_8192_embedding_share": 0.6946,
+      "english_cold_start_embedding_share": 0.19593047901653243,
+      "causal_checks_per_case": {
+        "wiki": 502,
+        "cpython": 502
+      },
+      "illegal_merges_rejected": 52
+    }
+  },
+  "verdict_by_benchmark": {
+    "gate1": "PASS",
+    "gate2": "PASS",
+    "gate3": "FAIL",
+    "gate4": "FAIL"
+  },
+  "overall": "FAIL (2 of 4 benchmark gates passed)"
+}

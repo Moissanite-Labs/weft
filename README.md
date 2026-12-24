@@ -66,6 +66,7 @@ holds the software, the site and the papers.
 | C6 · Telemetry | [`weft/runtime/telemetry`](weft/runtime/telemetry) | Host metrics, 64-byte frames, telemetry-line encoder | ✅ runs · tested (site data is a fixture) |
 | C7 · Aywa | [`weft/runtime/aywa`](weft/runtime/aywa), [`site/`](site/) | Weft's field: packet verifier, telemetry worker, WebGPU loom, built on [Eido](https://github.com/Moissanite-Labs/weft-eido) modules | ✅ runs · tested |
 | Mac harness | [`weft/runtime/mac`](weft/runtime/mac) | Apple Silicon entry points that wrap C1 and C6 | 🧪 wrappers, no native Metal kernels yet |
+| Memory pillars | [`memory/`](memory/) | Streaming ridge writes with multi-scale decay, plus confound controls and a discounted lexical cache; pure standard library CPU modules with compact receipts | ✅ runs · tested |
 
 **Not built yet:** a bare-metal OS, RTL or FPGA designs, custom silicon, the peer-to-peer mesh, or any deployed governance
 system. Each stays a design branch with its own next experiment. See the [convergence plan](docs/program/convergence-plan.md).
@@ -106,10 +107,39 @@ python3 -m http.server 8000 --directory site
 Then open <http://localhost:8000>. On a Mac, [`docs/program/use-now.md`](docs/program/use-now.md) explains how to record a
 hardware baseline and check whether the MPS backend is actually available.
 
+## Memory pillars
+
+The [memory README](memory/README.md) introduces two self-contained CPU modules.
+One implements causal chunked ridge writes with per-head exponential decay; the
+other packages confound controls, barrier-safe pair merging, and a discounted
+lexical memory. Both ship compact receipts that state which benchmark gates
+passed and which failed, and both pillars overall fail their original promotion
+criteria.
+
+The fast weights receipts record 2 of 4 documented outcomes passing,
+which is 1 of 4 formal gates, while the gauge memory receipts record 2 of 4 formal
+gates passing. The isolated decay and correlated identifier recall results in
+fast weights pass as documented outcomes.
+
+In the gauge memory receipts, the discounted memory misses both full-document
+ceilings by +0.04149 BPB in English and +0.00446 BPB in code. The unrelated-cache
+swap still beats an empty cache, so a residual generic prior remains and the
+sliding advantage does not collapse completely.
+
+The green CPU CI runs implementation, oracle, and receipt checks in three
+interpreter modes. It is not a full GPU benchmark promotion, a fresh live-model
+run, or a latency replay. Run their deterministic oracle tests with:
+
+```bash
+CUDA_VISIBLE_DEVICES="" python3 -I -B memory/fast_weights/test_fast_weights.py
+CUDA_VISIBLE_DEVICES="" python3 -I -B memory/py_gauge/test_py_gauge.py
+```
+
 ## Repository layout
 
 ```
 weft/runtime/        Code: the C1–C7 components and the Mac harness, each with its own README and tests
+memory/              Fast weight memory pillars: streaming ridge decay and gauge-safe lexical cache, with receipts and CPU tests
 site/                The w3ft.org website: static, deployed by wrangler.jsonc (site/papers/ is generated)
 papers/              The paper series: Markdown sources, experiments, figures and the HTML/PDF templates
 docs/                Documentation: mission, roadmap, glossary, interface specs, design notes, the build program

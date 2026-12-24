@@ -1,0 +1,72 @@
+{
+  "unit": "bits per original byte (BPB), lower is better; latency in milliseconds",
+  "seeds": [
+    17,
+    29,
+    43
+  ],
+  "weights": 0,
+  "decay_gammas": [
+    0.25,
+    0.7,
+    0.96
+  ],
+  "chunk_size": 128,
+  "benchmarks": {
+    "pure_ridge_with_decay": {
+      "result": "PASS",
+      "target_bpb": 2.77,
+      "baseline_bpb": 3.171,
+      "mean_bpb": 2.7470209842107454,
+      "delta_vs_baseline_bpb": -0.42397901578925445,
+      "per_seed_bpb": [
+        2.7581871350551928,
+        2.798366185266223,
+        2.6845096323108204
+      ],
+      "seeds_clearing_target": 2,
+      "combined_repair_mean_bpb": 3.2916244141333535,
+      "no_position_encoding_only_mean_bpb": 3.5131528029444485
+    },
+    "hybrid_language_model": {
+      "result": "FAIL",
+      "target_gain_bpb": 0.05,
+      "window_mean_bpb": 2.4470684799580793,
+      "hybrid_mean_bpb": 2.4280611336019233,
+      "mean_gain_bpb": 0.019007346356155974,
+      "mean_gain_after_512_bpb": 0.020088031805476803,
+      "seeds_meeting_both_targets": 1
+    },
+    "correlated_identifier_recall": {
+      "result": "PASS",
+      "cosine": 0.8,
+      "identifiers": 48,
+      "query_positions": [
+        2049,
+        4095
+      ],
+      "queries_per_seed": 24576,
+      "window": 0.003851996527777778,
+      "state_space_baseline": 0.008572048611111112,
+      "hybrid": 0.994873046875,
+      "hybrid_shuffled_definitions": 0.004340277777777778
+    },
+    "mixer_latency": {
+      "result": "FAIL",
+      "sequence_length": 8192,
+      "median_ms": {
+        "optimized_attention": 3.9769506666686993,
+        "window": 3.3719296666655887,
+        "state_space_baseline": 23.93912366666484,
+        "full_ridge": 22.127850666663562,
+        "chunk_boundary_ridge": 6.555266666661434,
+        "mixed_precision_boundary": 6.273152000005666
+      },
+      "target_ratio_vs_optimized_attention": 1.35,
+      "ratio_vs_optimized_attention": 1.577377374223348,
+      "speedup_vs_full_ridge": 3.375583601991461,
+      "speedup_vs_state_space_baseline": 3.651891659635095
+    }
+  },
+  "overall": "FAIL (2 of 4 documented outcomes passed; 1 of 4 formal gates passed)"
+}
