@@ -1,0 +1,6 @@
+Contact: https://github.com/Moissanite-Labs/weft/security/advisories/new
+Contact: mailto:security@w3ft.org
+Expires: 2027-12-24T00:00:00Z
+Canonical: https://w3ft.org/.well-known/security.txt
+Policy: https://github.com/Moissanite-Labs/weft/security/policy
+Preferred-Languages: en

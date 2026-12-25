@@ -30,7 +30,15 @@ AYWA_WEB_SHADERS = os.path.join(AYWA_WEB, "assets", "shaders")
 SITE = os.path.join(ROOT, "site")
 
 # Issue #19: only these site files/directories are staged into the deploy bundle.
-PUBLIC_PAGES_FILES = ("index.html", "404.html", "favicon.svg", "og.png", "_headers", "seed-manifest.json")
+PUBLIC_PAGES_FILES = (
+    "index.html",
+    "404.html",
+    "favicon.svg",
+    "og.png",
+    "_headers",
+    "seed-manifest.json",
+    ".well-known/security.txt",
+)
 PUBLIC_PAGES_DIRS = ("assets", "widgets", "papers")
 FORBIDDEN_INTERNAL_DOCS = (
     "corpus",
@@ -117,7 +125,7 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
             raise RuntimeError(f"Pages dist path exists and is not a directory: {dist_dir}")
         # Only a previous staging result may be removed. Anything else
         # at the dist path is a wrong path, not a bundle to replace.
-        known = set(PUBLIC_PAGES_FILES) | set(PUBLIC_PAGES_DIRS)
+        known = {name.split("/")[0] for name in PUBLIC_PAGES_FILES} | set(PUBLIC_PAGES_DIRS)
         unknown = sorted(set(os.listdir(dist)) - known)
         if unknown:
             raise RuntimeError(f"Pages dist path holds files staging did not write: {unknown}")
@@ -126,7 +134,9 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
 
     staged: List[str] = []
     for fname in PUBLIC_PAGES_FILES:
-        shutil.copy2(os.path.join(SITE, fname), os.path.join(dist, fname))
+        dest = os.path.join(dist, fname)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(os.path.join(SITE, fname), dest)
         staged.append(fname)
 
     for dname in PUBLIC_PAGES_DIRS:
