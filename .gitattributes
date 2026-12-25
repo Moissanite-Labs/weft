@@ -1,0 +1,12 @@
+# Text files stay LF in every checkout, whatever the contributor's
+# core.autocrlf setting says. Hash pins in site/papers/manifest.json,
+# site/VENDORED.json, and siliconcordat/sources-manifest.json describe
+# LF bytes, and the shell scripts under .github/scripts/ do not run
+# with a carriage return after the shebang line.
+* text=auto eol=lf
+
+# Binary files are never line-ending converted.
+*.bin binary
+*.pdf binary
+*.png binary
+*.woff2 binary
