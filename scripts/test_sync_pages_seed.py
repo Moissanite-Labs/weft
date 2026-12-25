@@ -45,6 +45,20 @@ class StagePagesDistTest(unittest.TestCase):
         seed.stage_pages_dist(self.dist)
         self.assertTrue(os.path.isfile(nested))
 
+    def test_unowned_sibling_beside_nested_file_is_refused(self):
+        seed.stage_pages_dist(self.dist)
+        sibling = os.path.join(self.dist, ".well-known", "unowned.txt")
+        with open(sibling, "w", encoding="utf-8") as f:
+            f.write("keep")
+        with self.assertRaises(RuntimeError):
+            seed.stage_pages_dist(self.dist)
+        with open(sibling, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "keep")
+        self.assertTrue(os.path.isfile(os.path.join(self.dist, "index.html")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.dist, ".well-known", "security.txt"))
+        )
+
     def test_symlinked_file_and_directory_are_refused(self):
         os.symlink(
             os.path.join(self.outside, "roadmap.md"),

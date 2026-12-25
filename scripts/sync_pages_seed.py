@@ -129,6 +129,35 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
         unknown = sorted(set(os.listdir(dist)) - known)
         if unknown:
             raise RuntimeError(f"Pages dist path holds files staging did not write: {unknown}")
+        # A nested declared file owns only its own path. The parent
+        # directory in a previous bundle may hold the declared entries
+        # and nothing else, or removing the bundle would delete a file
+        # staging did not write.
+        checked_parents = set()
+        for fname in PUBLIC_PAGES_FILES:
+            parts = fname.split("/")
+            for depth in range(1, len(parts)):
+                parent_parts = tuple(parts[:depth])
+                if parent_parts in checked_parents:
+                    continue
+                checked_parents.add(parent_parts)
+                parent = os.path.join(dist, *parent_parts)
+                if not os.path.lexists(parent):
+                    continue
+                if os.path.islink(parent) or not os.path.isdir(parent):
+                    raise RuntimeError(
+                        f"Pages dist path holds files staging did not write: {['/'.join(parent_parts)]}"
+                    )
+                allowed = {
+                    other.split("/")[depth]
+                    for other in PUBLIC_PAGES_FILES
+                    if len(other.split("/")) > depth
+                    and tuple(other.split("/")[:depth]) == parent_parts
+                }
+                extra = sorted(set(os.listdir(parent)) - allowed)
+                if extra:
+                    paths = ["/".join(parent_parts + (name,)) for name in extra]
+                    raise RuntimeError(f"Pages dist path holds files staging did not write: {paths}")
         shutil.rmtree(dist)
     os.makedirs(dist)
 
