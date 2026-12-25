@@ -631,7 +631,7 @@ def figures(e2: dict, e6: dict) -> None:
     ax.grid(axis="y", visible=False)
     ax.legend(frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=8)
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig2-differential.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig2-differential.svg", metadata={"Date": None, "Title": "E2. Lockstep reduction against the reference", "Description": "E2. Outcomes of lockstep reduction against the reference. No run ever produced a readable graph that differed from the reference. Every failure was the reducer's storage ceasing to describe a valid net."})
     plt.close(fig)
 
     # Figure 3: mutation detection by region
@@ -646,7 +646,7 @@ def figures(e2: dict, e6: dict) -> None:
     ax.set_ylabel("single-character edits\ndetected (%)")
     ax.grid(axis="x", visible=False)
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig3-line-mutations.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig3-line-mutations.svg", metadata={"Date": None, "Title": "E6. Single-character edits caught by the receiver, by region of the line", "Description": "E6. Single-character edits caught by the receiver, by region of the line. The hash covers only the payload, so edits to role, action and sequence pass unless they make the line unparseable."})
     plt.close(fig)
 
 

@@ -328,7 +328,7 @@ def figures(e1: dict, e2: dict, e3: dict, e5: dict) -> None:
     ax.set_xlim(0, 180)
     ax.legend(frameon=False, loc="upper left")
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig1-compared-sizes.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig1-compared-sizes.svg", metadata={"Date": None, "Title": "E1. A norm-preserving move", "Description": "E1. A norm-preserving move. The size change (dashed) stays at zero, while the distance from the baseline (solid) grows to twice the baseline's norm. The size check accepts every angle; the gate accepts only those inside the radius (dotted)."})
     plt.close(fig)
 
     # Figure 2
@@ -343,7 +343,7 @@ def figures(e1: dict, e2: dict, e3: dict, e5: dict) -> None:
     a2.set_xlabel("generation"); a2.set_ylabel("‖W − W₀‖ (candidate)")
     a2.legend(frameon=False, loc="upper left")
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig2-plasm-cycles.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig2-plasm-cycles.svg", metadata={"Date": None, "Title": "E2. Plasm cycles: target error and candidate drift", "Description": "E2. Left: target error relative to the start, one line per seed. Right: the committed candidate's distance from the baseline. Its maximum, 0.46, is far below both the tension cap (26) and the radius (120)."})
     plt.close(fig)
 
     # Figure 3
@@ -359,7 +359,7 @@ def figures(e1: dict, e2: dict, e3: dict, e5: dict) -> None:
     a2.set_xlabel("perturbation size ‖ΔW‖"); a2.set_ylabel("trigger-response drift")
     a1.legend(frameon=False, loc="lower left")
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig3-watermark.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig3-watermark.svg", metadata={"Date": None, "Title": "E3. Watermark checks as perturbations grow", "Description": "E3. Watermark checks as perturbations grow. Periphery-only changes leave the mark untouched at every size. Unmasked changes are flagged once the trigger-response drift crosses 0.35, at ‖ΔW‖ = 16, before cosine alignment falls below 0.85."})
     plt.close(fig)
 
     # Figure 4
@@ -379,7 +379,7 @@ def figures(e1: dict, e2: dict, e3: dict, e5: dict) -> None:
     lines = a1.get_lines() + a2.get_lines()
     a1.legend(lines, [l.get_label() for l in lines], frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
     fig.tight_layout()
-    fig.savefig(HERE / "figures" / "fig4-radius-sweep.svg", metadata={"Date": None})
+    fig.savefig(HERE / "figures" / "fig4-radius-sweep.svg", metadata={"Date": None, "Title": "E4. Radius sweep", "Description": "E4. Radius sweep. A smaller R stops the cell at the edge of its ball. It commits fewer updates and ends with more error. The trade-off is monotone and is set by one number."})
     plt.close(fig)
 
 
