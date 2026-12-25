@@ -48,7 +48,9 @@ The RTX 3080 Laptop run used seeds 101, 202 and 303, with 1,200 interleaved upda
 
 ### Causality, precision and cost
 
-The live CPU check randomises all three causal filters and uses two 24-token sequences for four refinements. All future-token derivatives in the logit Jacobian were zero (`max_future_grad == 0.0`). Changing suffix tokens at six cutoffs gave `future_flip == 0.0`. Shifting B’s precession bias changed B and left A bit-exact. Six exact rational checks passed and six deliberately changed cases were rejected.
+The live CPU check randomises all three causal filters and uses two 24-token sequences for four refinements. A weighted logit backward pass at each of the 23 positions with a future token found zero future-gradient violations (`max_future_grad_nz == 0`). Changing suffix tokens at six cutoffs gave `future_flip == 0.0`.
+
+Shifting B’s precession bias changed B and left A bit-exact. Six exact rational checks passed and six deliberately changed cases were rejected.
 
 The archived run passed all six streaming and arithmetic controls. It found zero out-of-range writes in 547,260,659,364 stores (547.3 billion), zero NaN or infinity, and zero out-of-range writes in 5,549,853,936,264 stores across the quantisation series (5.55 trillion).
 

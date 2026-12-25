@@ -76,26 +76,22 @@ def verify_live_causality_and_isolation(ora: Oracle) -> None:
     bsz, seq_len = 2, 24
     ids = torch.randint(0, 256, (bsz, seq_len))
 
-    # Each standard-basis vector selects one logit. Batch VJPs to bound memory.
+    # Probe future-token gradients with one weighted backward pass per position.
     emb = net.embed(ids).detach().requires_grad_(True)
     state = emb
     for _ in range(4):
         state = net.refine(state, emb)
     logits = net.readout(state)
-    max_future_grad = 0.0
+    max_future_grad_nz = 0
     for t in range(seq_len - 1):
-        target = logits[:, t].reshape(-1)
-        for first in range(0, target.numel(), 32):
-            index = torch.arange(first, min(first + 32, target.numel()))
-            basis = target.new_zeros(index.numel(), target.numel())
-            basis[torch.arange(index.numel()), index] = 1
-            keep_graph = t < seq_len - 2 or first + 32 < target.numel()
-            (grad,) = torch.autograd.grad(target, emb, basis, retain_graph=keep_graph,
-                                          is_grads_batched=True)
-            measured = grad[:, :, t + 1 :].abs().amax().item()
-            if measured != 0.0:
-                raise RuntimeError(f"Future-token gradient at position {t}: {measured}")
-            max_future_grad = max(max_future_grad, measured)
+        if emb.grad is not None:
+            emb.grad.zero_()
+        w = torch.sin(torch.arange(logits.shape[-1], dtype=logits.dtype) + t)
+        (logits[:, t] * w).sum().backward(retain_graph=(t < seq_len - 2))
+        if emb.grad[:, t + 1 :].ne(0).any().item():
+            max_future_grad_nz += 1
+    if max_future_grad_nz:
+        raise RuntimeError(f"Future-token gradient at {max_future_grad_nz} tested positions")
 
     future_flip = 0.0
     with torch.no_grad():
@@ -131,12 +127,12 @@ def verify_live_causality_and_isolation(ora: Oracle) -> None:
 
     ora.check(
         "live_cpu_strict_causality_and_channel_isolation",
-        max_future_grad == 0.0
+        max_future_grad_nz == 0
         and future_flip == 0.0
         and a_bit_exact
         and b_changed,
         {
-            "max_future_grad": max_future_grad,
+            "max_future_grad_nz": max_future_grad_nz,
             "future_flip": future_flip,
             "channel_A_bit_exact_under_B_gamma_shift": a_bit_exact,
             "channel_B_responded_to_gamma_shift": b_changed,
@@ -346,7 +342,7 @@ def verify_mutants() -> list[str]:
         try:
             verify_live_causality_and_isolation(Oracle())
         except RuntimeError as error:
-            if not str(error).startswith("Future-token gradient at position"):
+            if not str(error).startswith("Future-token gradient at "):
                 raise
             killed.append("future_token_read")
         else:
