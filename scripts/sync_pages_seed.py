@@ -30,7 +30,15 @@ AYWA_WEB_SHADERS = os.path.join(AYWA_WEB, "assets", "shaders")
 SITE = os.path.join(ROOT, "site")
 
 # Issue #19: only these site files/directories are staged into the deploy bundle.
-PUBLIC_PAGES_FILES = ("index.html", "404.html", "favicon.svg", "og.png", "_headers", "seed-manifest.json")
+PUBLIC_PAGES_FILES = (
+    "index.html",
+    "404.html",
+    "favicon.svg",
+    "og.png",
+    "_headers",
+    "seed-manifest.json",
+    ".well-known/security.txt",
+)
 PUBLIC_PAGES_DIRS = ("assets", "widgets", "papers")
 FORBIDDEN_INTERNAL_DOCS = (
     "corpus",
@@ -117,16 +125,47 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
             raise RuntimeError(f"Pages dist path exists and is not a directory: {dist_dir}")
         # Only a previous staging result may be removed. Anything else
         # at the dist path is a wrong path, not a bundle to replace.
-        known = set(PUBLIC_PAGES_FILES) | set(PUBLIC_PAGES_DIRS)
+        known = {name.split("/")[0] for name in PUBLIC_PAGES_FILES} | set(PUBLIC_PAGES_DIRS)
         unknown = sorted(set(os.listdir(dist)) - known)
         if unknown:
             raise RuntimeError(f"Pages dist path holds files staging did not write: {unknown}")
+        # A nested declared file owns only its own path. The parent
+        # directory in a previous bundle may hold the declared entries
+        # and nothing else, or removing the bundle would delete a file
+        # staging did not write.
+        checked_parents = set()
+        for fname in PUBLIC_PAGES_FILES:
+            parts = fname.split("/")
+            for depth in range(1, len(parts)):
+                parent_parts = tuple(parts[:depth])
+                if parent_parts in checked_parents:
+                    continue
+                checked_parents.add(parent_parts)
+                parent = os.path.join(dist, *parent_parts)
+                if not os.path.lexists(parent):
+                    continue
+                if os.path.islink(parent) or not os.path.isdir(parent):
+                    raise RuntimeError(
+                        f"Pages dist path holds files staging did not write: {['/'.join(parent_parts)]}"
+                    )
+                allowed = {
+                    other.split("/")[depth]
+                    for other in PUBLIC_PAGES_FILES
+                    if len(other.split("/")) > depth
+                    and tuple(other.split("/")[:depth]) == parent_parts
+                }
+                extra = sorted(set(os.listdir(parent)) - allowed)
+                if extra:
+                    paths = ["/".join(parent_parts + (name,)) for name in extra]
+                    raise RuntimeError(f"Pages dist path holds files staging did not write: {paths}")
         shutil.rmtree(dist)
     os.makedirs(dist)
 
     staged: List[str] = []
     for fname in PUBLIC_PAGES_FILES:
-        shutil.copy2(os.path.join(SITE, fname), os.path.join(dist, fname))
+        dest = os.path.join(dist, fname)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(os.path.join(SITE, fname), dest)
         staged.append(fname)
 
     for dname in PUBLIC_PAGES_DIRS:
