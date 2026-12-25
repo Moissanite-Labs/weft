@@ -16,6 +16,8 @@
     "og.png",
     "_headers",
     "seed-manifest.json",
+    "robots.txt",
+    "sitemap.xml",
     "assets/",
     "widgets/",
     "papers/"

@@ -30,7 +30,7 @@ AYWA_WEB_SHADERS = os.path.join(AYWA_WEB, "assets", "shaders")
 SITE = os.path.join(ROOT, "site")
 
 # Issue #19: only these site files/directories are staged into the deploy bundle.
-PUBLIC_PAGES_FILES = ("index.html", "404.html", "favicon.svg", "og.png", "_headers", "seed-manifest.json")
+PUBLIC_PAGES_FILES = ("index.html", "404.html", "favicon.svg", "og.png", "_headers", "seed-manifest.json", "robots.txt", "sitemap.xml")
 PUBLIC_PAGES_DIRS = ("assets", "widgets", "papers")
 FORBIDDEN_INTERNAL_DOCS = (
     "corpus",
