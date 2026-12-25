@@ -151,7 +151,11 @@ def parse_headers_file(text: str) -> list[tuple[str, dict]]:
 # such as https:, a wildcard, a nonce) names somewhere else or loosens the
 # policy, so it fails until a person adds it here on purpose.
 FIRST_PARTY_CSP_SOURCES = frozenset({"'self'", "'none'", "'unsafe-inline'", "data:"})
-EXPORTED_WIDGET_URLS = frozenset(f"/widgets/{seed}.html" for seed in WIDGET_SEEDS)
+# Canonical served paths. wrangler.jsonc sets html_handling to
+# auto-trailing-slash, so a plain file page is served without .html and the
+# .html path redirects to it. _headers matches the incoming request path,
+# so coverage is checked at the extensionless path a reader lands on.
+EXPORTED_WIDGET_URLS = frozenset(f"/widgets/{seed}" for seed in WIDGET_SEEDS)
 
 
 def _parse_csp(value: str) -> list[tuple[str, list[str]]]:
@@ -195,7 +199,7 @@ def assert_security_headers() -> dict:
             elif rel.lower().endswith("/index.html"):
                 url = "/" + rel[: -len("index.html")]
             else:
-                url = "/" + rel
+                url = "/" + rel[: -len(".html")]
             pages.append(url)
     if not pages:
         raise AssertionError(f"no HTML pages found under {SITE}; nothing was checked")

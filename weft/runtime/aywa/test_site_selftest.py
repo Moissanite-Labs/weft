@@ -60,8 +60,30 @@ class TestSecurityHeaders(SiteTreeCase):
     def test_exported_widget_may_load_third_party_hosts(self) -> None:
         seed = site_selftest.WIDGET_SEEDS[0]
         result = self.check(
-            f"/widgets/{seed}.html\n  Content-Security-Policy: {WIDGET}\n",
+            f"/widgets/{seed}\n  Content-Security-Policy: {WIDGET}\n",
             [f"widgets/{seed}.html"],
+        )
+        self.assertEqual(result, {"pages_checked": 1})
+
+    def test_html_only_rule_does_not_cover_the_served_path(self) -> None:
+        # auto-trailing-slash serves a plain file page without .html and
+        # redirects the .html path there, so a policy on the .html path
+        # alone never reaches the response a reader lands on.
+        seed = site_selftest.WIDGET_SEEDS[0]
+        with self.assertRaises(AssertionError):
+            self.check(
+                f"/widgets/{seed}.html\n  Content-Security-Policy: {WIDGET}\n",
+                [f"widgets/{seed}.html"],
+            )
+        with self.assertRaises(AssertionError):
+            self.check(
+                f"/404.html\n  Content-Security-Policy: {FIRST_PARTY}\n",
+                ["404.html"],
+            )
+
+    def test_extensionless_rule_covers_a_plain_page(self) -> None:
+        result = self.check(
+            f"/404\n  Content-Security-Policy: {FIRST_PARTY}\n", ["404.html"]
         )
         self.assertEqual(result, {"pages_checked": 1})
 
@@ -101,7 +123,7 @@ class TestSecurityHeaders(SiteTreeCase):
     def test_widget_prefix_does_not_exempt_other_pages(self) -> None:
         with self.assertRaises(AssertionError):
             self.check(
-                "/widgets/0evil.html\n"
+                "/widgets/0evil\n"
                 "  Content-Security-Policy: default-src https://evil.example; "
                 "frame-ancestors 'none'\n",
                 ["widgets/0evil.html"],
