@@ -2,7 +2,7 @@
   "sources": {
     "eido": {
       "repository": "https://github.com/Moissanite-Labs/weft-eido",
-      "commit": "4edf98b8c287b83c7e9c8b2a25a9affdc3eca68e",
+      "commit": "be27665255d9aa2553060d275f7d1b1b3306c703",
       "files": {
         "src/aesthetic-mixer.js": {
           "path": "assets/js/aesthetic-mixer.js",
@@ -14,7 +14,7 @@
         },
         "src/cell-layout.js": {
           "path": "assets/js/cell-layout.js",
-          "sha256": "60439c86be95bd2aff1a516e3d3b4ef882a4de038b7d95143f9b90a56644cb29"
+          "sha256": "df9b127fcfd3506df1291c8b764a90f61eca833e9e6034253f8fd44bb192b83c"
         },
         "src/glyph-font.js": {
           "path": "assets/js/glyph-font.js",
@@ -24,7 +24,7 @@
     },
     "corpus": {
       "repository": "https://github.com/Moissanite-Labs/weft-corpus",
-      "commit": "6d4a30919ff8adc70fc13c28a69dd35d2be6b317",
+      "commit": "5cf1e447102bba55d7d1d8010ea2bdda1f2eddf1",
       "files": {
         "weft/browser-sources/widgets/01-sdf-laya-kinetic-typography.html": {
           "path": "widgets/01-sdf-laya-kinetic-typography.html",
