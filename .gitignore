@@ -6,3 +6,8 @@ dist-cut/
 node_modules/
 .wrangler/
 .DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
