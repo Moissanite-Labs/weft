@@ -85,13 +85,18 @@ def _check_staged_source() -> None:
     forbidden_paths = {rel.lower() for rel in FORBIDDEN_SITE_FIELD_PATHS}
 
     def check(rel: str) -> None:
+        # A file named in PUBLIC_PAGES_FILES may carry a hidden segment,
+        # as .well-known/security.txt does. The exception covers that
+        # exact declared path only. A hidden name anywhere else, such
+        # as assets/.env, still refuses.
+        declared = rel in PUBLIC_PAGES_FILES
         parts = rel.split(os.sep)
         for part in parts:
             lower = part.lower()
             stem = lower.split(".", 1)[0]
             if lower in forbidden_names or stem in forbidden_stems:
                 raise RuntimeError(f"Forbidden internal docs in Pages source: {rel}")
-            if part.startswith("."):
+            if part.startswith(".") and not declared:
                 raise RuntimeError(f"Hidden name in Pages source: {rel}")
             if lower == "credentials" or lower.startswith(SECRET_NAME_PREFIXES) or lower.endswith(SECRET_NAME_SUFFIXES):
                 raise RuntimeError(f"Secret-shaped name in Pages source: {rel}")
@@ -169,16 +174,47 @@ def stage_pages_dist(dist_dir: str) -> Dict[str, Any]:
             raise RuntimeError(f"Pages dist path exists and is not a directory: {dist_dir}")
         # Only a previous staging result may be removed. Anything else
         # at the dist path is a wrong path, not a bundle to replace.
-        known = set(PUBLIC_PAGES_FILES) | set(PUBLIC_PAGES_DIRS)
+        known = {name.split("/")[0] for name in PUBLIC_PAGES_FILES} | set(PUBLIC_PAGES_DIRS)
         unknown = sorted(set(os.listdir(dist)) - known)
         if unknown:
             raise RuntimeError(f"Pages dist path holds files staging did not write: {unknown}")
+        # A nested declared file owns only its own path. The parent
+        # directory in a previous bundle may hold the declared entries
+        # and nothing else, or removing the bundle would delete a file
+        # staging did not write.
+        checked_parents = set()
+        for fname in PUBLIC_PAGES_FILES:
+            parts = fname.split("/")
+            for depth in range(1, len(parts)):
+                parent_parts = tuple(parts[:depth])
+                if parent_parts in checked_parents:
+                    continue
+                checked_parents.add(parent_parts)
+                parent = os.path.join(dist, *parent_parts)
+                if not os.path.lexists(parent):
+                    continue
+                if os.path.islink(parent) or not os.path.isdir(parent):
+                    raise RuntimeError(
+                        f"Pages dist path holds files staging did not write: {['/'.join(parent_parts)]}"
+                    )
+                allowed = {
+                    other.split("/")[depth]
+                    for other in PUBLIC_PAGES_FILES
+                    if len(other.split("/")) > depth
+                    and tuple(other.split("/")[:depth]) == parent_parts
+                }
+                extra = sorted(set(os.listdir(parent)) - allowed)
+                if extra:
+                    paths = ["/".join(parent_parts + (name,)) for name in extra]
+                    raise RuntimeError(f"Pages dist path holds files staging did not write: {paths}")
         shutil.rmtree(dist)
     os.makedirs(dist)
 
     staged: List[str] = []
     for fname in PUBLIC_PAGES_FILES:
-        shutil.copy2(os.path.join(SITE, fname), os.path.join(dist, fname))
+        dest = os.path.join(dist, fname)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(os.path.join(SITE, fname), dest)
         staged.append(fname)
 
     for dname in PUBLIC_PAGES_DIRS:

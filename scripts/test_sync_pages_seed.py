@@ -22,7 +22,9 @@ class StagePagesDistTest(unittest.TestCase):
         for name in seed.PUBLIC_PAGES_DIRS:
             os.makedirs(os.path.join(self.site, name))
         for name in seed.PUBLIC_PAGES_FILES:
-            with open(os.path.join(self.site, name), "w", encoding="utf-8") as f:
+            path = os.path.join(self.site, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(name)
         self.outside = os.path.join(self.tmp.name, "outside")
         os.makedirs(self.outside)
@@ -95,6 +97,20 @@ class StagePagesDistTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
         return path
+
+    def test_declared_hidden_file_stages_and_undeclared_hidden_refuses(self):
+        self.plant(os.path.join(".well-known", "security.txt"), "contact")
+        old = seed.PUBLIC_PAGES_FILES
+        seed.PUBLIC_PAGES_FILES = old + (".well-known/security.txt",)
+        self.addCleanup(setattr, seed, "PUBLIC_PAGES_FILES", old)
+        seed.stage_pages_dist(self.dist)
+        staged = os.path.join(self.dist, ".well-known", "security.txt")
+        with open(staged, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "contact")
+        self.plant(os.path.join("assets", ".env"))
+        with self.assertRaises(RuntimeError):
+            seed.stage_pages_dist(self.dist)
+        self.assertTrue(os.path.isfile(os.path.join(self.dist, "index.html")))
 
     def test_hidden_and_secret_and_backup_names_are_refused(self):
         for rel in (
