@@ -266,5 +266,38 @@ class BoundaryTest(unittest.TestCase):
         self.assertEqual(bp.human_size(2048), "2 KB")
 
 
+class LlmsTxtTest(unittest.TestCase):
+    def paper(self, number, slug, title="Test [Paper]"):
+        return {
+            "title": title,
+            "subtitle": "A subtitle",
+            "number": number,
+            "slug": slug,
+            "version": "1.0",
+            "date": "2026-01-01",
+            "abstract": "Hello world. More here. Third sentence stays out.",
+        }
+
+    def test_llms_txt_lists_papers_in_number_order(self):
+        text = bp.llms_txt([self.paper(9, "test-paper"), self.paper(3, "early-paper")])
+        self.assertTrue(text.startswith("# ML Weft\n\n> "))
+        self.assertLess(text.index("Paper 3:"), text.index("Paper 9:"))
+        self.assertIn(
+            "- [Paper 9: Test \\[Paper\\]: A subtitle](https://w3ft.org/papers/test-paper/): "
+            "Version 1.0, 2026-01-01. Hello world. More here.", text)
+        self.assertIn(
+            "  - [PDF](https://w3ft.org/papers/test-paper/ml-weft-paper-9-test-paper-v1.0.pdf)", text)
+        self.assertIn(
+            "  - [Condensed JSON](https://w3ft.org/papers/test-paper/condensed.json)", text)
+        self.assertNotIn("Third sentence", text)
+        self.assertIn("## Optional", text)
+
+    def test_llms_txt_with_no_papers_keeps_the_frame(self):
+        text = bp.llms_txt([])
+        self.assertIn("## Papers", text)
+        self.assertIn("## Optional", text)
+        self.assertNotIn("/papers/test", text)
+
+
 if __name__ == "__main__":
     unittest.main()

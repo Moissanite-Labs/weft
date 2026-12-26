@@ -35,6 +35,7 @@ class StagePagesDistTest(unittest.TestCase):
         result = seed.stage_pages_dist(self.dist)
         self.assertEqual(result["leaked_internal_docs"], [])
         self.assertTrue(os.path.isfile(os.path.join(self.dist, "index.html")))
+        self.assertTrue(os.path.isfile(os.path.join(self.dist, "llms.txt")))
         self.assertTrue(os.path.isdir(os.path.join(self.dist, "assets")))
         seed.stage_pages_dist(self.dist)
 
