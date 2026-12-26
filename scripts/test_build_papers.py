@@ -2,6 +2,7 @@
 """Tests for paper front matter validation in build_papers.py."""
 
 import copy
+import json
 import os
 import sys
 import tempfile
@@ -264,6 +265,37 @@ class BoundaryTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bp.human_size(size)
         self.assertEqual(bp.human_size(2048), "2 KB")
+
+
+    def test_json_ld_states_the_paper_and_cannot_close_the_script(self):
+        meta = {
+            "title": "Test </script> Paper",
+            "subtitle": "A subtitle",
+            "number": 9,
+            "slug": "test-paper",
+            "version": "1.0",
+            "date": "2026-01-01",
+            "authors": "A Author",
+            "abstract": "Hello *world*. More here.",
+            "keywords": ["alpha", "beta"],
+        }
+        block = bp.json_ld(meta)
+        self.assertNotIn("</script>", block)
+        data = json.loads(block)
+        self.assertEqual(data["@type"], "ScholarlyArticle")
+        self.assertEqual(data["headline"], "Test </script> Paper: A subtitle")
+        self.assertEqual(data["author"], {"@type": "Person", "name": "A Author"})
+        self.assertEqual(data["datePublished"], "2026-01-01")
+        self.assertEqual(data["version"], "1.0")
+        self.assertEqual(data["url"], "https://w3ft.org/papers/test-paper/")
+        self.assertEqual(data["abstract"], "Hello world. More here.")
+        self.assertEqual(data["keywords"], "alpha, beta")
+        self.assertEqual(
+            data["encoding"]["contentUrl"],
+            "https://w3ft.org/papers/test-paper/ml-weft-paper-9-test-paper-v1.0.pdf",
+        )
+        del meta["keywords"]
+        self.assertNotIn("keywords", json.loads(bp.json_ld(meta)))
 
 
 if __name__ == "__main__":
