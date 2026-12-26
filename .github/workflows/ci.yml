@@ -47,6 +47,11 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install -r scripts/requirements-ci.txt
 
+      - name: Causal Poincaré ball and M3 memory (NumPy, synthetic projections)
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+          HF_HUB_OFFLINE: "1"
+        run: python3 -B -m unittest discover -s studies/poincare-h3-m3 -p 'test_*.py'
       - name: C2 invariants (Python + C11 header conformance)
         run: python3 -m unittest discover -s weft/runtime/invariants -p 'test_*.py'
       - name: C2 evaluation harness reproduces the committed table
