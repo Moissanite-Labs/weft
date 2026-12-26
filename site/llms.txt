@@ -1,0 +1,21 @@
+# ML Weft
+
+> ML Weft is an open research program from Moissanite Labs: adaptive models treated as cells, weight updates that must stay within a checkable distance of a saved baseline, and every claim paired with a test that could fail.
+
+## Papers
+
+- [Paper 0: ML Weft: Adaptive models within bounds you can check](https://w3ft.org/papers/overview/): Version 1.1, 2026-11-08. ML Weft is an open research program from Moissanite Labs. It studies models that keep adapting after deployment, under limits that a program can verify.
+  - [PDF](https://w3ft.org/papers/overview/ml-weft-paper-0-overview-v1.1.pdf)
+  - [Condensed JSON](https://w3ft.org/papers/overview/condensed.json)
+- [Paper 1: Models as Cells: Self-modification bounded by distance from a saved baseline](https://w3ft.org/papers/models-as-cells/): Version 1.1, 2026-11-09. A model that keeps adapting after deployment needs a limit on how far it can drift, and the limit has to be something a program can check. ML Weft treats each model as a cell.
+  - [PDF](https://w3ft.org/papers/models-as-cells/ml-weft-paper-1-models-as-cells-v1.1.pdf)
+  - [Condensed JSON](https://w3ft.org/papers/models-as-cells/condensed.json)
+- [Paper 2: Checkable Computation: Interaction combinators, a binary graph format and committed execution records](https://w3ft.org/papers/checkable-computation/): Version 1.1, 2026-11-09. A system that changes itself should be able to show what it computed. ML Weft approaches this with three small pieces: a reducer for interaction combinators, a graph-rewriting model in which every step is a local rewrite of one pair of nodes; a canonical binary format for the graphs; and an execution record that commits to the initial graph, every step and the final graph with SHA-256.
+  - [PDF](https://w3ft.org/papers/checkable-computation/ml-weft-paper-2-checkable-computation-v1.1.pdf)
+  - [Condensed JSON](https://w3ft.org/papers/checkable-computation/condensed.json)
+
+## Optional
+
+- [Papers index](https://w3ft.org/papers/)
+- [Papers manifest](https://w3ft.org/papers/manifest.json): version, PDF name, and source hashes for each paper.
+- [Repository](https://github.com/Moissanite-Labs/weft)

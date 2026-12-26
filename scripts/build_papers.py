@@ -8,6 +8,7 @@ Sources:   papers/<nn-slug>/paper.md      (Markdown with YAML front matter)
 Outputs:   site/papers/index.html
            site/papers/<slug>/index.html, figures/, ml-weft-paper-<n>-<slug>-v<version>.pdf
            site/papers/manifest.json      (hashes tying each output to its sources)
+           site/llms.txt                  (entry point for models and agents)
 
   python3 scripts/build_papers.py            # build HTML and PDF
   python3 scripts/build_papers.py --no-pdf   # HTML only
@@ -278,6 +279,46 @@ def bibtex(p: dict) -> str:
     return html.escape(entry)
 
 
+def llms_txt(papers: list[dict]) -> str:
+    """Entry point for models and agents, generated from the front matter.
+
+    Links come only from the slug and PDF name the build already derives,
+    so a renamed paper cannot leave a dead link here. The summary line is
+    the home page description, reused as written.
+    """
+    def link_text(text: str) -> str:
+        return plain(text).replace("[", "\\[").replace("]", "\\]")
+
+    lines = [
+        "# ML Weft",
+        "",
+        "> ML Weft is an open research program from Moissanite Labs: adaptive models "
+        "treated as cells, weight updates that must stay within a checkable distance "
+        "of a saved baseline, and every claim paired with a test that could fail.",
+        "",
+        "## Papers",
+        "",
+    ]
+    for p in sorted(papers, key=lambda p: p["number"]):
+        date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
+        url = f"https://w3ft.org/papers/{p['slug']}/"
+        title = link_text(f"Paper {p['number']}: {p['title']}: {p['subtitle']}")
+        note = first_sentences(plain(p["abstract"]), 2)
+        lines.append(f"- [{title}]({url}): Version {p['version']}, {date.isoformat()}. {note}")
+        lines.append(f"  - [PDF]({url}{pdf_name(p)})")
+        lines.append(f"  - [Condensed JSON]({url}condensed.json)")
+    lines += [
+        "",
+        "## Optional",
+        "",
+        "- [Papers index](https://w3ft.org/papers/)",
+        "- [Papers manifest](https://w3ft.org/papers/manifest.json): version, PDF name, and source hashes for each paper.",
+        "- [Repository](https://github.com/Moissanite-Labs/weft)",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def common_fields(p: dict) -> dict:
     date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
     return {
@@ -545,6 +586,9 @@ def main() -> int:
                 committed = OUT / rel
                 if not committed.is_file() or sha256_bytes(committed.read_bytes()) != digest:
                     errors.append(f"site/papers/{rel} is out of date (run scripts/build_papers.py)")
+        llms_path = SITE / "llms.txt"
+        if not llms_path.is_file() or llms_path.read_text(encoding="utf-8") != llms_txt(papers):
+            errors.append("site/llms.txt is out of date (run scripts/build_papers.py)")
         for e in errors:
             print(f"FAIL {e}", file=sys.stderr)
         print(json.dumps({"status": "FAIL" if errors else "PASS", "papers": [p["slug"] for p in papers]}))
@@ -588,6 +632,7 @@ def main() -> int:
         entries.append(entry)
         sizes[p["slug"]] = human_size(entry["pdf_bytes"])
     build_html(papers, OUT, sizes)
+    (SITE / "llms.txt").write_text(llms_txt(papers), encoding="utf-8")
     pandoc_version = subprocess.run(["pandoc", "--version"], capture_output=True, text=True).stdout.split("\n")[0]
     manifest_path.write_text(json.dumps({"pandoc": pandoc_version, "papers": entries}, indent=2) + "\n")
     print(json.dumps({"built": [e["pdf"] for e in entries], "pdf_bytes": [e["pdf_bytes"] for e in entries]}))
