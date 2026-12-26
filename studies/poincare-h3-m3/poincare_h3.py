@@ -10,6 +10,8 @@ def quantise(x, bits):
     """Symmetric nearest-even codes, rescaled independently along the last axis."""
     if bits not in (4, 8):
         raise ValueError("expected four or eight bits")
+    if not np.isfinite(x).all():
+        raise ValueError("quantisation requires finite values")
     hi = 2 ** (bits - 1) - 1
     scale = np.max(abs(x), axis=-1, keepdims=True) / hi
     scale = np.where(scale > 0, scale, 1.)
@@ -49,9 +51,15 @@ def lift(x):
 
 
 def mobius(a, x):
-    """Translate x by a in the unit ball, including its sphere extension."""
+    """Translate x by a in the closed unit ball, excluding antipodal sphere pairs.
+
+    Raise ValueError if the denominator is at or below FP64 machine epsilon.
+    """
     aa, xx, ax = _dot(a, a), _dot(x, x), _dot(a, x)
-    return ((1 + 2*ax + xx)*a + (1 - aa)*x) / (1 + 2*ax + aa*xx)
+    denominator = 1 + 2*ax + aa*xx
+    if np.any(denominator <= np.finfo(float).eps):
+        raise ValueError("singular Möbius translation")
+    return ((1 + 2*ax + xx)*a + (1 - aa)*x) / denominator
 
 
 def _field(field):

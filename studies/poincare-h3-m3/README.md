@@ -13,9 +13,13 @@ python3 -B -m unittest discover -s "$study" -p 'test_*.py'
 
 [The tests](test_poincare_m3.py) also run under pytest. They compare the JSON bytes from `-I -B`, `-I -O -B` and `-I -B -W error` on the same machine. CI generates Gaussian projections and needs no model cache. Its numerical results differ from the frozen projections below.
 
+To match CI, use Python 3.12 with the packages pinned in [scripts/requirements-ci.txt](../../scripts/requirements-ci.txt). The checks allow FP64 depth-law error and anchor drift up to `1e-14` to account for rounding across NumPy and BLAS builds.
+
 To reproduce the tables with local files, pass the first BF16 shard of `nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16` (revision `d6a003a0790b`) and the BF16 file of `google/gemma-4-E2B-it` (revision `4adf15748de9`).
 
 [The verifier](verify.py) checks the hashes of the top left 256 × 256 entries of each matrix before running. It reads Dory layers 14, 15, 19 and 20 in order and Gemma down projections 4 to 19.
+
+With `--shards`, it checks the measured crest, drift, reductions and recall against the table values at their displayed precision.
 
 ```bash
 python3 -I -B "$study/verify.py" --shards "$DORY_SHARD" "$GEMMA_SHARD"
@@ -35,7 +39,15 @@ Each token has 85 triples. W8A8 and W4A8 round weights to eight or four bits per
 | RMSNorm + BoundedLLG | 1.725 | 0.010635 | 1.726 | 0.143620 |
 | `poincare_h3` | 2.073 | 0.008349 | 2.076 | 0.113428 |
 
-Against RMSNorm, the ball reduced W8A8 crest by 43.7% and drift by 20.2% at W8A8 and 4.2% at W4A8. Against the RMSNorm + BoundedLLG control based on #557, drift fell by 21.5% and 21.0% respectively. BoundedLLG kept the lower crest at both precisions. End-to-end perplexity on a trained language model awaits Stage 2 GPU runs.
+| Ball comparison | Reduction |
+| --- | ---: |
+| W8A8 crest reduction against RMSNorm | 43.7% |
+| W8A8 drift reduction against RMSNorm | 20.2% |
+| W4A8 drift reduction against RMSNorm | 4.2% |
+| W8A8 drift reduction against RMSNorm + BoundedLLG | 21.5% |
+| W4A8 drift reduction against RMSNorm + BoundedLLG | 21.0% |
+
+The BoundedLLG control based on #557 kept the lower crest at both precisions. End-to-end perplexity on a trained language model awaits Stage 2 GPU runs.
 
 ## How much can an edit recall?
 
@@ -55,7 +67,13 @@ With $\tau=0.15$ and $\cos\theta=0.5$, the first depth with full recall is $L^*=
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Mean recall | 7.5% | 30% | 60% | 90% | 100% | 100% |
 
-At depth 14 a naive low-rank adaptation (LoRA) along the key recalled 3.36% after limiting total anchor drift to 0.01. Projecting into a random 16-dimensional subspace orthogonal to the anchors gave 30.69%. Optimising both rank-16 factors under the projection constraint gave 99.89%.
+At depth 14, the naive low-rank adaptation (LoRA) follows the key with total anchor drift capped at 0.01. The random subspace lies orthogonal to the anchors. The optimised LoRA fits both factors under the projection constraint.
+
+| Control | Mean recall at depth 14 |
+| --- | ---: |
+| Naive capped LoRA | 3.36% |
+| Random 16-dimensional subspace | 30.69% |
+| Optimised rank-16 LoRA | 99.89% |
 
 ## Why rotating only the key changes recall
 

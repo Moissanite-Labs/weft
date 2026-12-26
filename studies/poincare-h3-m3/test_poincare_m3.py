@@ -43,6 +43,15 @@ class TestBall(unittest.TestCase):
         np.testing.assert_allclose(h3.poincare_h3(axis, field), h3.bounded_llg(axis, field),
                                    atol=1e-15, rtol=0)
 
+    def test_mobius_rejects_antipodal_singularity(self):
+        a, b = np.eye(3)[:2]
+        np.testing.assert_array_equal(h3.mobius(a, b), a)
+        with self.assertRaisesRegex(ValueError, "singular"):
+            h3.mobius(a, np.stack([b, -a]))
+        near_boundary = np.nextafter(1., 0.) * a
+        with self.assertRaisesRegex(ValueError, "singular"):
+            h3.mobius(near_boundary, -near_boundary)
+
     def test_per_row_quantisation(self):
         for bits in (4, 8):
             hi = 2**(bits-1) - 1
@@ -52,6 +61,13 @@ class TestBall(unittest.TestCase):
             np.testing.assert_array_equal(quantised[0], [hi, 0, 2, -2])
             np.testing.assert_array_equal(quantised[1], quantised[0] * 1024)
             np.testing.assert_array_equal(quantised[2], np.zeros(4))
+
+    def test_quantise_rejects_nonfinite_values(self):
+        for bits in (4, 8):
+            for value in (np.nan, np.inf, -np.inf):
+                with self.subTest(bits=bits, value=value):
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        h3.quantise(np.array([[0., 1.], [2., value]]), bits)
 
     def test_signed_zero_prefix_change_and_dead_state(self):
         states = np.zeros((7, 24, 3))
@@ -120,7 +136,8 @@ class TestVerifier(unittest.TestCase):
         self.assertEqual(report["poincare_h3"]["a3_checks"], 2160)
         self.assertEqual(report["poincare_h3"]["a3_bit_changes"], 0)
         memory = report["m3"]
-        self.assertLess(memory["max_depth_gap"], 3e-15)
+        self.assertLess(memory["max_depth_gap"], 1e-14)
+        self.assertLessEqual(memory["max_anchor"], 1e-14)
         self.assertEqual(memory["threshold"], 14)
         self.assertEqual(memory["local_full_8"], 15)
         self.assertAlmostEqual(memory["shared_recall_8"], .6)

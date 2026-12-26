@@ -213,7 +213,7 @@ def cell(weights, rotations, seed, count):
     gap = max(abs(row["recall"] - min(1, n*TAU*.5)) for n, row in depths.items())
     stats = [*depths.values(), rigid, cycle]
     drift = max(max(row["anchor"], row["layer_anchor"]) for row in stats)
-    require(gap < 3e-15 and drift <= 1.19e-15, "depth law or anchor violation")
+    require(gap < 1e-14 and drift <= 1e-14, "depth law or anchor violation")
     return dict(depths=depths, gap=gap, drift=drift, projector_gap=projector_gap,
                 shared=rigid, local=cycle, capacity=capacity,
                 controls=controls(fixed[:14], target, rng))
@@ -239,6 +239,49 @@ def memory(weights):
         max_anchor=max(r["drift"] for r in rows))
 
 
+def check_frozen_tables(result, readme):
+    """Compare the shard replay to the precision of each reported table cell."""
+    k8 = result["poincare_h3"]["k8"]
+    rows = {
+        name: tuple(k8[precision][arm][metric]
+                    for precision in ("w8a8", "w4a8")
+                    for metric in ("crest", "relative_l2"))
+        for name, arm in (("RMSNorm", "rms"), ("RMSNorm + BoundedLLG", "rms_llg"),
+                          ("`poincare_h3`", "ball"))
+    }
+    for name, control in (("RMSNorm", "rms"), ("RMSNorm + BoundedLLG", "rms_llg")):
+        change = "change_pct_vs_" + control
+        for precision in ("w8a8", "w4a8"):
+            rows[f"{precision.upper()} drift reduction against {name}"] = (
+                -k8[precision]["ball"][change]["relative_l2"],)
+    rows["W8A8 crest reduction against RMSNorm"] = (-k8["w8a8"]["ball"]["change_pct_vs_rms"]["crest"],)
+
+    measured = result["m3"]
+    rows["Mean recall"] = tuple(100 * measured["recall"][depth] for depth in DEPTHS)
+    for name, method in (("Naive capped LoRA", "naive_capped"),
+                         ("Random 16-dimensional subspace", "random16"),
+                         ("Optimised rank-16 LoRA", "lora16")):
+        rows[name] = (100 * measured["controls_14"][method],)
+
+    table_rows = {}
+    for line in readme.splitlines():
+        if line.startswith("| ") and line.endswith(" |"):
+            name, *values = (cell.strip() for cell in line[1:-1].split("|"))
+            if name in rows:
+                require(name not in table_rows, f"duplicate README row: {name}")
+                table_rows[name] = values
+
+    for name, measured_values in rows.items():
+        reported = table_rows.get(name, ())
+        require(len(reported) == len(measured_values), f"missing README values: {name}")
+        for column, (actual, expected) in enumerate(zip(measured_values, reported, strict=True), 1):
+            digits = len(expected.removesuffix("%").partition(".")[2])
+            rounded = f"{actual:.{digits}f}"
+            if expected.endswith("%"):
+                rounded += "%"
+            require(rounded == expected, f"README {name}, column {column}: {rounded} != {expected}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shards", nargs=2, type=Path, metavar=("DORY", "GEMMA"))
@@ -246,6 +289,9 @@ def main():
     spin, edits = projections(args.shards)
     result = dict(projections="frozen" if args.shards else "synthetic",
                   poincare_h3=benchmark(spin), m3=memory(edits))
+    if args.shards:
+        readme = Path(__file__).resolve().with_name("README.md").read_text(encoding="utf-8")
+        check_frozen_tables(result, readme)
     print(json.dumps(result, sort_keys=True, allow_nan=False, indent=2))
 
 
