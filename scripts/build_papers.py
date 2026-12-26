@@ -278,6 +278,37 @@ def bibtex(p: dict) -> str:
     return html.escape(entry)
 
 
+def json_ld(p: dict) -> str:
+    """Schema.org ScholarlyArticle block for the paper page head.
+
+    Values come from the validated front matter only. The JSON is escaped
+    so a title or abstract cannot close the script tag early.
+    """
+    date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
+    url = f"https://w3ft.org/papers/{p['slug']}/"
+    data = {
+        "@context": "https://schema.org",
+        "@type": "ScholarlyArticle",
+        "headline": f"{p['title']}: {p['subtitle']}",
+        "author": {"@type": "Person", "name": p["authors"]},
+        "publisher": {"@type": "Organization", "name": "Moissanite Labs"},
+        "datePublished": date.isoformat(),
+        "version": p["version"],
+        "url": url,
+        "abstract": plain(p["abstract"]),
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "isPartOf": {"@type": "CreativeWorkSeries", "name": "ML Weft Papers"},
+        "encoding": {
+            "@type": "MediaObject",
+            "contentUrl": url + pdf_name(p),
+            "encodingFormat": "application/pdf",
+        },
+    }
+    if p.get("keywords"):
+        data["keywords"] = ", ".join(p["keywords"])
+    return json.dumps(data, ensure_ascii=False, indent=2).replace("</", "<\\/")
+
+
 def common_fields(p: dict) -> dict:
     date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
     return {
@@ -298,6 +329,7 @@ def common_fields(p: dict) -> dict:
         "abstract": pandoc(p["abstract"]),
         "body": polish(pandoc(p["body_md"])),
         "bibtex": bibtex(p),
+        "json_ld": json_ld(p),
         "pdf_name": pdf_name(p),
     }
 

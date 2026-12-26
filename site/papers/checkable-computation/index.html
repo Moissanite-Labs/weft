@@ -18,6 +18,36 @@
   <meta name="citation_author" content="Ahraz Arifuddin">
   <meta name="citation_publication_date" content="2026-11-09">
   <meta name="citation_pdf_url" content="https://w3ft.org/papers/checkable-computation/ml-weft-paper-2-checkable-computation-v1.1.pdf">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "headline": "Checkable Computation: Interaction combinators, a binary graph format and committed execution records",
+  "author": {
+    "@type": "Person",
+    "name": "Ahraz Arifuddin"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Moissanite Labs"
+  },
+  "datePublished": "2026-11-09",
+  "version": "1.1",
+  "url": "https://w3ft.org/papers/checkable-computation/",
+  "abstract": "A system that changes itself should be able to show what it computed. ML Weft approaches this with three small pieces: a reducer for interaction combinators, a graph-rewriting model in which every step is a local rewrite of one pair of nodes; a canonical binary format for the graphs; and an execution record that commits to the initial graph, every step and the final graph with SHA-256. A compact hashed telemetry line carries live state to the interface. This paper describes all four and tests them against an independent reference semantics that we wrote for the purpose. The rewrite rules agree with the reference in all 11 single-rule cases, and wherever the reducer's storage can still be read as a graph it never diverged, across 600 random nets. But the storage records only which node each port points to, not which port, and that loses information. Two different nets store as the same 132 bytes. A third of random runs that start unambiguous reach such a state within a few steps. The reducer also accepts pairs that are not active, mishandles wires that loop back into the pair being reduced, and its own self-test produces an execution record that cannot be replayed. Records produced entirely through the reducer replay exactly, in 60 of 60 runs. The binary decoder survived 20,280 mutated packets without a crash. The telemetry line protects its payload but not its header, and its unkeyed hash detects accidents, not tampering. We report each limitation with its measurement, and describe the changes that would make the whole pipeline checkable.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "isPartOf": {
+    "@type": "CreativeWorkSeries",
+    "name": "ML Weft Papers"
+  },
+  "encoding": {
+    "@type": "MediaObject",
+    "contentUrl": "https://w3ft.org/papers/checkable-computation/ml-weft-paper-2-checkable-computation-v1.1.pdf",
+    "encodingFormat": "application/pdf"
+  },
+  "keywords": "interaction combinators, interaction nets, graph rewriting, verifiable computation, execution traces, serialization, differential testing, abios"
+}
+  </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/css/site.css">
   <link rel="stylesheet" href="/assets/css/papers.css">

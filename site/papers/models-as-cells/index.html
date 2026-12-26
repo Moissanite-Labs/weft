@@ -18,6 +18,36 @@
   <meta name="citation_author" content="Ahraz Arifuddin">
   <meta name="citation_publication_date" content="2026-11-09">
   <meta name="citation_pdf_url" content="https://w3ft.org/papers/models-as-cells/ml-weft-paper-1-models-as-cells-v1.1.pdf">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "headline": "Models as Cells: Self-modification bounded by distance from a saved baseline",
+  "author": {
+    "@type": "Person",
+    "name": "Ahraz Arifuddin"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Moissanite Labs"
+  },
+  "datePublished": "2026-11-09",
+  "version": "1.1",
+  "url": "https://w3ft.org/papers/models-as-cells/",
+  "abstract": "A model that keeps adapting after deployment needs a limit on how far it can drift, and the limit has to be something a program can check. ML Weft treats each model as a cell. The cell proposes candidate weight updates, and an update is committed only if three things hold: the candidate's Frobenius distance from a saved baseline is within a radius , a resource budget covers the step, and a provenance watermark held in a frozen core is still intact. This paper states the gate, explains why it measures distance from a fixed baseline rather than comparing sizes or bounding each step, and reports experiments that run the project's tested code. A norm-preserving move passes a size comparison at all 37 angles we tried, while the distance gate rejects 34 of them. Over 10 seeds and 12 generations, a 256×256 cell cuts its target error by 72%, with exactly zero drift in its frozen core and full watermark retention. Sweeping shows the gate trading adaptation for proximity, as intended. The experiments also expose real limits. At the default radius the gate never binds. One of the two candidate lineages always wins. A rank-1 overwrite of the watermark passes the distance gate and is caught only by the watermark check. We report these as findings, not footnotes.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "isPartOf": {
+    "@type": "CreativeWorkSeries",
+    "name": "ML Weft Papers"
+  },
+  "encoding": {
+    "@type": "MediaObject",
+    "contentUrl": "https://w3ft.org/papers/models-as-cells/ml-weft-paper-1-models-as-cells-v1.1.pdf",
+    "encodingFormat": "application/pdf"
+  },
+  "keywords": "adaptive models, AI safety, weight-space constraints, continual learning, provenance, watermarking"
+}
+  </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/css/site.css">
   <link rel="stylesheet" href="/assets/css/papers.css">
