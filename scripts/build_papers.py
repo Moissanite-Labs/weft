@@ -5,7 +5,7 @@ Sources:   papers/<nn-slug>/paper.md      (Markdown with YAML front matter)
            papers/<nn-slug>/figures/      (SVG figures referenced by the paper)
            papers/templates/              (site and print templates, print CSS, fonts)
            papers/series.yml              (upcoming papers for the index)
-Outputs:   site/papers/index.html
+Outputs:   site/papers/index.html, site/papers/feed.xml (Atom)
            site/papers/<slug>/index.html, figures/, ml-weft-paper-<n>-<slug>-v<version>.pdf
            site/papers/manifest.json      (hashes tying each output to its sources)
 
@@ -377,6 +377,52 @@ def load_upcoming(path: Path | None = None) -> list[dict]:
 
 
 # ---------------------------------------------------------------- build
+def feed_xml(papers: list[dict]) -> str:
+    """Atom feed for the published papers, newest first.
+
+    Every field comes from front matter the index already prints, so the
+    feed cannot state a title, date, or version the site does not. The
+    versioning rule in papers/README.md bumps `date` with `version`, so
+    the front-matter date is the entry's updated date. Entry ids are the
+    paper URLs, which stay put across versions.
+    """
+    from xml.sax.saxutils import escape
+
+    def stamp(p: dict) -> str:
+        date = p["date"] if isinstance(p["date"], dt.date) else dt.date.fromisoformat(str(p["date"]))
+        return f"{date.isoformat()}T00:00:00Z"
+
+    ordered = sorted(papers, key=lambda p: (stamp(p), p["number"]), reverse=True)
+    lines = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<feed xmlns="http://www.w3.org/2005/Atom">',
+        "  <title>ML Weft papers</title>",
+        "  <subtitle>New papers and new versions from Moissanite Labs</subtitle>",
+        "  <id>https://w3ft.org/papers/</id>",
+        '  <link rel="alternate" type="text/html" href="https://w3ft.org/papers/"/>',
+        '  <link rel="self" type="application/atom+xml" href="https://w3ft.org/papers/feed.xml"/>',
+        f"  <updated>{stamp(ordered[0]) if ordered else '1970-01-01T00:00:00Z'}</updated>",
+    ]
+    for p in ordered:
+        url = f"https://w3ft.org/papers/{p['slug']}/"
+        title = f"Paper {p['number']}: {p['title']}: {p['subtitle']} (version {p['version']})"
+        summary = first_sentences(plain(p["abstract"]), 2)
+        lines += [
+            "  <entry>",
+            f"    <title>{escape(title)}</title>",
+            f"    <id>{url}</id>",
+            f'    <link rel="alternate" type="text/html" href="{url}"/>',
+            f'    <link rel="enclosure" type="application/pdf" href="{url}{pdf_name(p)}"/>',
+            f"    <published>{stamp(p)}</published>",
+            f"    <updated>{stamp(p)}</updated>",
+            f"    <author><name>{escape(p['authors'])}</name></author>",
+            f"    <summary>{escape(summary)}</summary>",
+            "  </entry>",
+        ]
+    lines.append("</feed>")
+    return "\n".join(lines) + "\n"
+
+
 def build_html(papers: list[dict], out: Path, pdf_sizes: dict) -> dict[str, str]:
     """Write HTML pages (and copy figures) under `out`; return {relative path: sha256}."""
     chrome = site_chrome()
@@ -427,6 +473,9 @@ def build_html(papers: list[dict], out: Path, pdf_sizes: dict) -> dict[str, str]
     index = fill((TEMPLATES / "site-index.html").read_text(encoding="utf-8"), chrome | {"cards": "\n".join(cards)})
     (out / "index.html").write_text(index, encoding="utf-8")
     written["index.html"] = sha256_bytes(index.encode())
+    feed = feed_xml(papers)
+    (out / "feed.xml").write_text(feed, encoding="utf-8")
+    written["feed.xml"] = sha256_bytes(feed.encode())
     return written
 
 

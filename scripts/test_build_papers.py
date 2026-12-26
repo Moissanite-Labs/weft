@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -264,6 +265,24 @@ class BoundaryTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bp.human_size(size)
         self.assertEqual(bp.human_size(2048), "2 KB")
+
+    def test_feed_lists_papers_newest_first_and_escapes(self):
+        older = bp.load_paper(self.write_paper(
+            paper_text(number="8", slug="older", date="2026-01-01"), name="08-older"))
+        newer = bp.load_paper(self.write_paper(
+            paper_text(number="9", slug="newer", date="2026-02-01",
+                                   authors='"A & B"'), name="09-newer"))
+        root = ET.fromstring(bp.feed_xml([older, newer]))
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        entries = root.findall("a:entry", ns)
+        self.assertEqual([e.findtext("a:id", namespaces=ns) for e in entries],
+                         ["https://w3ft.org/papers/newer/",
+                          "https://w3ft.org/papers/older/"])
+        self.assertEqual(root.findtext("a:updated", namespaces=ns),
+                         "2026-02-01T00:00:00Z")
+        self.assertEqual(entries[0].findtext("a:author/a:name", namespaces=ns), "A & B")
+        self.assertIn("version 1.0", entries[0].findtext("a:title", namespaces=ns))
+        self.assertEqual(ET.fromstring(bp.feed_xml([])).findall("a:entry", ns), [])
 
 
 if __name__ == "__main__":
