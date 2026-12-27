@@ -1,0 +1,14 @@
+name = "splice_index_spectrum"
+version = "0.1.0"
+defaultTargets = ["SpliceIndexSpectrum"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "SpliceIndexSpectrum"
+
+[[lean_lib]]
+name = "Audit"
+roots = ["CheckSignatures", "VerifyAxioms"]

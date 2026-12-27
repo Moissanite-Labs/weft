@@ -1,0 +1,6 @@
+{
+  "clean_room": true,
+  "schema": "d1.provenance.v1",
+  "scope": "Splice-index spectrum of exact zero-drift ReLU edits",
+  "task_sha256": "90ff4124ed004d7f6a55df62ee7188aa4cb3c933ae920a5a56f511a6dae947ab"
+}

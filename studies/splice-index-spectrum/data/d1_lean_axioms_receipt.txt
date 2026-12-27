@@ -1,0 +1,444 @@
+'SpliceIndex.Anchor' does not depend on any axioms
+'SpliceIndex.Edit' does not depend on any axioms
+'SpliceIndex.Feasible' does not depend on any axioms
+'SpliceIndex.HasIndex' does not depend on any axioms
+'SpliceIndex.HasIndexQ' does not depend on any axioms
+'SpliceIndex.HasRestrictedIndex' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Host' does not depend on any axioms
+'SpliceIndex.Independent' does not depend on any axioms
+'SpliceIndex.InfiniteIndexQ' does not depend on any axioms
+'SpliceIndex.Ker' does not depend on any axioms
+'SpliceIndex.NoZeroColumns' does not depend on any axioms
+'SpliceIndex.NoZeroRows' does not depend on any axioms
+'SpliceIndex.NonzeroAnchor' does not depend on any axioms
+'SpliceIndex.RestrictedSuffices' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Safe' does not depend on any axioms
+'SpliceIndex.Suffices' does not depend on any axioms
+'SpliceIndex.SufficesQ' does not depend on any axioms
+'SpliceIndex.base' does not depend on any axioms
+'SpliceIndex.comb' does not depend on any axioms
+'SpliceIndex.dot' does not depend on any axioms
+'SpliceIndex.noEdit' does not depend on any axioms
+'SpliceIndex.out' does not depend on any axioms
+'SpliceIndex.pre' does not depend on any axioms
+'SpliceIndex.relu' does not depend on any axioms
+'SpliceIndex.rowOverlap' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rowTouched' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo' does not depend on any axioms
+'SpliceIndex.total' does not depend on any axioms
+'SpliceIndex.Host.C' does not depend on any axioms
+'SpliceIndex.Host.W' does not depend on any axioms
+'SpliceIndex.Host.d' does not depend on any axioms
+'SpliceIndex.Host.m' does not depend on any axioms
+'SpliceIndex.Host.mk' does not depend on any axioms
+'SpliceIndex.Host.n' does not depend on any axioms
+'SpliceIndex.Host.scale' does not depend on any axioms
+'SpliceIndex.base_scale' depends on axioms: [propext]
+'SpliceIndex.dot_add' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_comm' depends on axioms: [propext]
+'SpliceIndex.dot_mul' depends on axioms: [propext]
+'SpliceIndex.dot_self_pos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.mul_self_nonneg' depends on axioms: [propext]
+'SpliceIndex.mul_self_pos' depends on axioms: [propext]
+'SpliceIndex.out_scale' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.pre_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relu_cases' depends on axioms: [propext]
+'SpliceIndex.relu_nonneg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relu_of_nonneg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relu_of_nonpos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relu_scale' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relu_split' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safe_scale' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sublist_cons_replicate' depends on axioms: [propext]
+'SpliceIndex.sublist_replicate' depends on axioms: [propext]
+'SpliceIndex.sumTo_add' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_congr' does not depend on any axioms
+'SpliceIndex.sumTo_mul' depends on axioms: [propext]
+'SpliceIndex.sumTo_nonneg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_point' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_point2' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_pos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_zero' does not depend on any axioms
+'SpliceIndex.total_replicate' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.total_scale' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Suffices.mono' does not depend on any axioms
+'SpliceIndex.SufficesQ.mono' does not depend on any axioms
+'SpliceIndex.Quiet' does not depend on any axioms
+'SpliceIndex.balanced_infinite' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dead_infinite' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.descent_infinite' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_total_lift' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.exists_bound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.exists_first_break' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.instDecidableKer' does not depend on any axioms
+'SpliceIndex.ker_single' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.lift' does not depend on any axioms
+'SpliceIndex.not_suffices_of_changes' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.quiet_iff_ker' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.relation_infinite' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safe_one_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.vtotal' does not depend on any axioms
+'SpliceIndex.vtotal_replicate' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Ker.add' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Ker.cancel' depends on axioms: [propext]
+'SpliceIndex.Ker.congr' does not depend on any axioms
+'SpliceIndex.Ker.mul' depends on axioms: [propext]
+'SpliceIndex.Quiet.congr' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.NoObstruction' does not depend on any axioms
+'SpliceIndex.TrivialCone' does not depend on any axioms
+'SpliceIndex.activationChange' does not depend on any axioms
+'SpliceIndex.change_feasible' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.change_pos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_total_cons' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_total_nil' depends on axioms: [propext]
+'SpliceIndex.dot_total_sign' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_total_single' does not depend on any axioms
+'SpliceIndex.finite_index_at_most_two' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.index_infinite_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.index_one_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.index_two_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.noObstruction_of_suffices' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safe_iff_change' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.suffices_one' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.suffices_two' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.suffices_two_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.trivialCone_of_suffices_one' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.InSpan' does not depend on any axioms
+'SpliceIndex.PositiveSpanning' does not depend on any axioms
+'SpliceIndex.base_eq_dot' does not depend on any axioms
+'SpliceIndex.comb_append' depends on axioms: [propext]
+'SpliceIndex.comb_congr' does not depend on any axioms
+'SpliceIndex.dot_comb_zero' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dual_functional' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.exists_positive' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.exists_positiveSpanning' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.hostInfinite' does not depend on any axioms
+'SpliceIndex.hostInfinite_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.hostOne' does not depend on any axioms
+'SpliceIndex.hostOne_columns' does not depend on any axioms
+'SpliceIndex.hostOne_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.hostTwo' does not depend on any axioms
+'SpliceIndex.hostTwo_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.independent_finite_at_most_two' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.independent_index_infinite_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.independent_index_one_or_two' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.independent_spectrum' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.independent_suffices_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.one_and_infinity_occur' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safe_iff_forall' depends on axioms: [propext]
+'SpliceIndex.single_of_suffices' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.span_or_separate' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.suffices_of_single' depends on axioms: [propext]
+'SpliceIndex.two_columns' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.InSpan.dot_zero' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Independent.nonzero' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Invisible' does not depend on any axioms
+'SpliceIndex.SafeEdit' does not depend on any axioms
+'SpliceIndex.dich' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_total' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.firstInterval' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.gate' does not depend on any axioms
+'SpliceIndex.gate_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.interpolate' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.kill' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.not_suffices_of_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.out_congr' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sample' does not depend on any axioms
+'SpliceIndex.suffices_of_tag' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.switch' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.two_regular' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Eqs' does not depend on any axioms
+'SpliceIndex.coef' does not depend on any axioms
+'SpliceIndex.copies_safe_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dir' does not depend on any axioms
+'SpliceIndex.dir_hi' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dir_lo' does not depend on any axioms
+'SpliceIndex.end_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.ev' does not depend on any axioms
+'SpliceIndex.ev_congr' does not depend on any axioms
+'SpliceIndex.ev_scale' depends on axioms: [propext]
+'SpliceIndex.host' does not depend on any axioms
+'SpliceIndex.host_scale' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.interval' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.mid_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.no_zero_column' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.no_zero_row' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.nw' does not depend on any axioms
+'SpliceIndex.one_side' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.out_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.pair' does not depend on any axioms
+'SpliceIndex.path_safe' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.path_unit' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.plasmid' does not depend on any axioms
+'SpliceIndex.rel' does not depend on any axioms
+'SpliceIndex.rel_cases' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rel_end' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rel_lt' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rel_mid' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rel_row' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rel_slot' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rigid' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.row_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safeEdit_iff' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.safeEdit_iff_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.slot' does not depend on any axioms
+'SpliceIndex.spectrum' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.spectrum_rational' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.suffices_all' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_single' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sum_coef' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.wt' does not depend on any axioms
+'SpliceIndex.wt_hi' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.wt_lo' does not depend on any axioms
+'SpliceIndex.corridor' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.corridor_of_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.diff' does not depend on any axioms
+'SpliceIndex.diff_shift' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.diff_sum' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.diff_top' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.diff_untouched' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.diff_zero' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.disjoint_rows_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.disjoint_rows_suffice' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.dot_untouched' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.exists_untouched' does not depend on any axioms
+'SpliceIndex.overlap_suffices' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.plus' does not depend on any axioms
+'SpliceIndex.plus_comm' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.plus_noEdit' depends on axioms: [Quot.sound]
+'SpliceIndex.plus_total' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert' does not depend on any axioms
+'SpliceIndex.Fact' does not depend on any axioms
+'SpliceIndex.Tree' does not depend on any axioms
+'SpliceIndex.allLt' does not depend on any axioms
+'SpliceIndex.allLt_spec' does not depend on any axioms
+'SpliceIndex.allNonpos' does not depend on any axioms
+'SpliceIndex.and_left' does not depend on any axioms
+'SpliceIndex.and_right' does not depend on any axioms
+'SpliceIndex.anyLt' does not depend on any axioms
+'SpliceIndex.anyLt_spec' does not depend on any axioms
+'SpliceIndex.evl' does not depend on any axioms
+'SpliceIndex.evl_add' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_congr_mul' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_mul' depends on axioms: [propext]
+'SpliceIndex.evl_neg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_nonpos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_oneNeg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_positives' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_sum' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_swap' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.evl_unit' depends on axioms: [propext]
+'SpliceIndex.evl_zeros' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.ladd' does not depend on any axioms
+'SpliceIndex.lat' does not depend on any axioms
+'SpliceIndex.lmul' does not depend on any axioms
+'SpliceIndex.lsum' does not depend on any axioms
+'SpliceIndex.lunit' does not depend on any axioms
+'SpliceIndex.mat' does not depend on any axioms
+'SpliceIndex.negIn' does not depend on any axioms
+'SpliceIndex.negIn_false' does not depend on any axioms
+'SpliceIndex.oneNeg' does not depend on any axioms
+'SpliceIndex.or_cases' does not depend on any axioms
+'SpliceIndex.Cert.A' does not depend on any axioms
+'SpliceIndex.Cert.C' does not depend on any axioms
+'SpliceIndex.Cert.D' does not depend on any axioms
+'SpliceIndex.Cert.N' does not depend on any axioms
+'SpliceIndex.Cert.W' does not depend on any axioms
+'SpliceIndex.Cert.a0' does not depend on any axioms
+'SpliceIndex.Cert.act' does not depend on any axioms
+'SpliceIndex.Cert.addFacts' depends on axioms: [propext]
+'SpliceIndex.Cert.anchor' does not depend on any axioms
+'SpliceIndex.Cert.anchors' does not depend on any axioms
+'SpliceIndex.Cert.bound' depends on axioms: [propext]
+'SpliceIndex.Cert.check' depends on axioms: [propext]
+'SpliceIndex.Cert.checkPath' does not depend on any axioms
+'SpliceIndex.Cert.checkShape' does not depend on any axioms
+'SpliceIndex.Cert.checkSpan' does not depend on any axioms
+'SpliceIndex.Cert.checkTag' does not depend on any axioms
+'SpliceIndex.Cert.checkTree' depends on axioms: [propext]
+'SpliceIndex.Cert.d' does not depend on any axioms
+'SpliceIndex.Cert.drift' does not depend on any axioms
+'SpliceIndex.Cert.edit' does not depend on any axioms
+'SpliceIndex.Cert.factor' does not depend on any axioms
+'SpliceIndex.Cert.form' does not depend on any axioms
+'SpliceIndex.Cert.host' does not depend on any axioms
+'SpliceIndex.Cert.isRelation' does not depend on any axioms
+'SpliceIndex.Cert.k' does not depend on any axioms
+'SpliceIndex.Cert.m' does not depend on any axioms
+'SpliceIndex.Cert.mark' does not depend on any axioms
+'SpliceIndex.Cert.mk' does not depend on any axioms
+'SpliceIndex.Cert.n' does not depend on any axioms
+'SpliceIndex.Cert.nth' does not depend on any axioms
+'SpliceIndex.Cert.nthCert' does not depend on any axioms
+'SpliceIndex.Cert.pin' depends on axioms: [propext]
+'SpliceIndex.Cert.r0' does not depend on any axioms
+'SpliceIndex.Cert.s' does not depend on any axioms
+'SpliceIndex.Cert.spans' does not depend on any axioms
+'SpliceIndex.Cert.step' does not depend on any axioms
+'SpliceIndex.Cert.valid' does not depend on any axioms
+'SpliceIndex.Cert.weight' does not depend on any axioms
+'SpliceIndex.Cert.wform' does not depend on any axioms
+'SpliceIndex.Cert.ws' does not depend on any axioms
+'SpliceIndex.Tree.clash' does not depend on any axioms
+'SpliceIndex.Tree.dead' does not depend on any axioms
+'SpliceIndex.Tree.solved' does not depend on any axioms
+'SpliceIndex.Tree.split' does not depend on any axioms
+'SpliceIndex.Tree.brecOn.eq' does not depend on any axioms
+'SpliceIndex.Tree.brecOn.go' does not depend on any axioms
+'SpliceIndex.decide_and' does not depend on any axioms
+'SpliceIndex.evl_only' depends on axioms: [propext]
+'SpliceIndex.sumTo_only' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.sumTo_split' depends on axioms: [propext]
+'SpliceIndex.Cert.Marks' does not depend on any axioms
+'SpliceIndex.Cert.Outcome' does not depend on any axioms
+'SpliceIndex.Cert.R' does not depend on any axioms
+'SpliceIndex.Cert.R_base' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.Shape' does not depend on any axioms
+'SpliceIndex.Cert.act_zero' depends on axioms: [propext]
+'SpliceIndex.Cert.addFacts_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.allLt_intro' does not depend on any axioms
+'SpliceIndex.Cert.bound_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.copies_fail' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.copies_safe' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.corridor' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.env' does not depend on any axioms
+'SpliceIndex.Cert.env_nonneg' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.env_scale' does not depend on any axioms
+'SpliceIndex.Cert.env_unit' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.factor_pos' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.form_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.index_rational' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.invisible_of_base' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.mark_true' does not depend on any axioms
+'SpliceIndex.Cert.mem_anchors' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.out_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.pin_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.relation_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.row_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.scaled_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.shape_of_check' does not depend on any axioms
+'SpliceIndex.Cert.spans_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.tag' does not depend on any axioms
+'SpliceIndex.Cert.tag_value' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.tree_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.u' does not depend on any axioms
+'SpliceIndex.Cert.u_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.upper' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.valid_sound' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.wform_eq' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.Cert.Shape.free' does not depend on any axioms
+'SpliceIndex.Cert.Shape.mk' does not depend on any axioms
+'SpliceIndex.Cert.Shape.other' does not depend on any axioms
+'SpliceIndex.Cert.Shape.pivot' does not depend on any axioms
+'SpliceIndex.Cert.Shape.rows' does not depend on any axioms
+'SpliceIndex.Cert.Shape.tagged' does not depend on any axioms
+'SpliceIndex.tripleTree' does not depend on any axioms
+'SpliceIndex.tripleTreePart1' does not depend on any axioms
+'SpliceIndex.tripleTreePart2' does not depend on any axioms
+'SpliceIndex.tripleTreePart3' does not depend on any axioms
+'SpliceIndex.tripleTreePart4' does not depend on any axioms
+'SpliceIndex.biasedTriple' does not depend on any axioms
+'SpliceIndex.point' does not depend on any axioms
+'SpliceIndex.tripleC' does not depend on any axioms
+'SpliceIndex.tripleCert' does not depend on any axioms
+'SpliceIndex.tripleCert_anchors' depends on axioms: [Quot.sound]
+'SpliceIndex.tripleCert_edit' does not depend on any axioms
+'SpliceIndex.tripleCert_host' does not depend on any axioms
+'SpliceIndex.tripleD' does not depend on any axioms
+'SpliceIndex.tripleDrift' does not depend on any axioms
+'SpliceIndex.tripleHost' does not depend on any axioms
+'SpliceIndex.triplePlasmid' does not depend on any axioms
+'SpliceIndex.tripleTree_checks' depends on axioms: [propext]
+'SpliceIndex.tripleW' does not depend on any axioms
+'SpliceIndex.triple_corridor' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_drift_first' does not depend on any axioms
+'SpliceIndex.triple_drift_max' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_index_rational' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_no_zero_columns' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_no_zero_rows' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_safe' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_three_suffices' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_two_insufficient' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triple_unsafe' depends on axioms: [propext]
+'SpliceIndex.halfPlaneThreeCert' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTree' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTreePart1' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTreePart2' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTreePart3' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTreePart4' does not depend on any axioms
+'SpliceIndex.halfPlaneTwoCert' does not depend on any axioms
+'SpliceIndex.halfPlaneTwoTree' does not depend on any axioms
+'SpliceIndex.interiorCert' does not depend on any axioms
+'SpliceIndex.interiorTree' does not depend on any axioms
+'SpliceIndex.interiorTreePart1' does not depend on any axioms
+'SpliceIndex.squareCert' does not depend on any axioms
+'SpliceIndex.squareTree' does not depend on any axioms
+'SpliceIndex.squareTreePart1' does not depend on any axioms
+'SpliceIndex.squareTreePart2' does not depend on any axioms
+'SpliceIndex.squareTreePart3' does not depend on any axioms
+'SpliceIndex.triangleCert' does not depend on any axioms
+'SpliceIndex.triangleTree' does not depend on any axioms
+'SpliceIndex.PlanarWitness' does not depend on any axioms
+'SpliceIndex.RankOne' does not depend on any axioms
+'SpliceIndex.fullReadout' does not depend on any axioms
+'SpliceIndex.halfPlaneThreeTree_checks' depends on axioms: [propext]
+'SpliceIndex.halfPlaneThree_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.halfPlaneTwoTree_checks' depends on axioms: [propext]
+'SpliceIndex.halfPlaneTwo_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.interiorTree_checks' depends on axioms: [propext]
+'SpliceIndex.interior_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.planar_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.squareTree_checks' depends on axioms: [propext]
+'SpliceIndex.square_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triangleTree_checks' depends on axioms: [propext]
+'SpliceIndex.triangle_witness' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.PlanarWitness.bad' does not depend on any axioms
+'SpliceIndex.PlanarWitness.columns' does not depend on any axioms
+'SpliceIndex.PlanarWitness.good' does not depend on any axioms
+'SpliceIndex.PlanarWitness.mk' does not depend on any axioms
+'SpliceIndex.PlanarWitness.rank_one' does not depend on any axioms
+'SpliceIndex.PlanarWitness.rational' does not depend on any axioms
+'SpliceIndex.PlanarWitness.rows' does not depend on any axioms
+'SpliceIndex.PlanarWitness.scaled' does not depend on any axioms
+'SpliceIndex.JointEdit' does not depend on any axioms
+'SpliceIndex.JointInfinite' does not depend on any axioms
+'SpliceIndex.JointSafe' does not depend on any axioms
+'SpliceIndex.JointSuffices' does not depend on any axioms
+'SpliceIndex.SafeWithin' does not depend on any axioms
+'SpliceIndex.SufficesWithin' does not depend on any axioms
+'SpliceIndex.colPair' does not depend on any axioms
+'SpliceIndex.exchange_after' depends on axioms: [propext]
+'SpliceIndex.exchange_before' depends on axioms: [propext]
+'SpliceIndex.fivePointHost' does not depend on any axioms
+'SpliceIndex.fivePoints' does not depend on any axioms
+'SpliceIndex.five_out' depends on axioms: [propext]
+'SpliceIndex.five_points_do_not_span' depends on axioms: [propext]
+'SpliceIndex.five_points_index_one' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.jointOut' does not depend on any axioms
+'SpliceIndex.jointOut_two' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.joint_edits_infinite' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.joint_exchange' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.joint_infinite_of_zero' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.joint_of_weights' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.planePoint' does not depend on any axioms
+'SpliceIndex.planeVector' does not depend on any axioms
+'SpliceIndex.pre_copies' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.rowPair' does not depend on any axioms
+'SpliceIndex.rowPair_dot' depends on axioms: [propext]
+'SpliceIndex.safe_weights_not_unique' depends on axioms: [propext]
+'SpliceIndex.slackEdit' does not depend on any axioms
+'SpliceIndex.slackHost' does not depend on any axioms
+'SpliceIndex.smallStep' does not depend on any axioms
+'SpliceIndex.tolerance_destroys_finite_order' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.triangleAnchors' does not depend on any axioms
+'SpliceIndex.unitAnchor' does not depend on any axioms
+'SpliceIndex.unitHost' does not depend on any axioms
+'SpliceIndex.unit_drift' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.unit_host_exact_index' depends on axioms: [propext, Quot.sound]
+'SpliceIndex.unit_out' depends on axioms: [propext]
+'SpliceIndex.Host.scaleBoth' does not depend on any axioms
+'SpliceIndex.JointEdit.mk' does not depend on any axioms
+'SpliceIndex.JointEdit.readout' does not depend on any axioms
+'SpliceIndex.JointEdit.weights' does not depend on any axioms
