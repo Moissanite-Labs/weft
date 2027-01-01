@@ -8,5 +8,5 @@ matplotlib==3.11.2
 networkx==3.7
 # Torch ships a CPU-only wheel for Linux with a +cpu local version, and a
 # plain wheel for macOS. One pin per platform, picked by marker.
-torch==2.15.0+cpu; sys_platform == 'linux'
-torch==2.15.0; sys_platform == 'darwin'
+torch==2.16.0+cpu; sys_platform == 'linux'
+torch==2.16.0+cpu; sys_platform == 'darwin'
