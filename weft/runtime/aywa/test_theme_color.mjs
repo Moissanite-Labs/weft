@@ -72,3 +72,53 @@ test("the bar colours are the --bg tokens, and every tag starts at the dark grou
     assert.ok(html.indexOf('name="theme-color"') < html.indexOf("/assets/js/theme.js"), file);
   }
 });
+
+// Run the toggle the way a page runs it. site.js as a whole starts every
+// demo, so the test lifts setupTheme out of the file and runs that alone
+// against a stub button, a stub tag, and storage.
+function runToggle(startTheme, { withTag = true } = {}) {
+  const site = readFileSync(join(root, "site/assets/js/site.js"), "utf8");
+  const setup = site.match(/function setupTheme\(\) \{[\s\S]*?\n\}\n/)[0];
+  const attrs = { "data-theme": startTheme };
+  const stored = {};
+  const bar = withTag
+    ? { content: "#08090a", setAttribute(name, value) { this[name] = value; } }
+    : null;
+  let click = null;
+  const btn = {
+    pressed: null,
+    setAttribute(name, value) { if (name === "aria-pressed") this.pressed = value; },
+    addEventListener(name, fn) { if (name === "click") click = fn; },
+  };
+  runInNewContext(`${setup}\nsetupTheme();`, {
+    $: (sel) => (sel === ".theme-toggle" ? btn : sel === 'meta[name="theme-color"]' ? bar : null),
+    document: {
+      documentElement: {
+        getAttribute: (name) => attrs[name] ?? null,
+        setAttribute(name, value) { attrs[name] = value; },
+      },
+    },
+    localStorage: { setItem(name, value) { stored[name] = value; } },
+    themeListeners: [],
+  });
+  const state = () => ({ theme: attrs["data-theme"], bar: bar && bar.content, pressed: btn.pressed, stored: stored["weft-theme"] });
+  return { state, click: () => { click(); return state(); } };
+}
+
+test("the toggle turns the browser bar with the theme, both ways", () => {
+  const darkBg = css.match(/:root,\n\.navy-scope,[^{]*\{[^}]*--bg: (#[0-9a-f]{6});/)[1];
+  const lightBg = css.match(/:root\[data-theme="light"\] \{[^}]*--bg: (#[0-9a-f]{6});/)[1];
+
+  // Setup alone states the bar for the theme already on the page.
+  assert.deepEqual(runToggle("dark").state(), { theme: "dark", bar: darkBg, pressed: "true", stored: undefined });
+  assert.deepEqual(runToggle("light").state(), { theme: "light", bar: lightBg, pressed: "false", stored: undefined });
+
+  // Each click flips the theme, the stored choice, and the bar together.
+  const toggle = runToggle("dark");
+  assert.deepEqual(toggle.click(), { theme: "light", bar: lightBg, pressed: "false", stored: "light" });
+  assert.deepEqual(toggle.click(), { theme: "dark", bar: darkBg, pressed: "true", stored: "dark" });
+
+  // A page with no tag still toggles and stores the choice.
+  const noTag = runToggle("dark", { withTag: false });
+  assert.deepEqual(noTag.click(), { theme: "light", bar: null, pressed: "false", stored: "light" });
+});

@@ -17,7 +17,14 @@ function setupTheme() {
   if (!btn) return;
   // Navy (dark) is the brand default; the reader can switch to the light theme.
   const effective = () => (document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
-  const sync = () => btn.setAttribute("aria-pressed", String(effective() === "dark"));
+  // The browser bar follows the toggle at once, with the same ground pair
+  // theme.js writes at load: the two --bg tokens in site.css.
+  const sync = () => {
+    const theme = effective();
+    btn.setAttribute("aria-pressed", String(theme === "dark"));
+    const bar = $('meta[name="theme-color"]');
+    if (bar) bar.setAttribute("content", theme === "light" ? "#f6f3ec" : "#08090a");
+  };
   btn.addEventListener("click", () => {
     const next = effective() === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
